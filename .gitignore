@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+build/
+coverage/
+
+# Environment & Secrets (Strict)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+vapid-private.json
+vapid-keys.json
+
+# Engram local memory artifacts
+.engram/
+engram-memory.json
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
