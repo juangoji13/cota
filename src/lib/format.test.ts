@@ -20,8 +20,9 @@ describe('format utilities (no currency text, safe division)', () => {
     expect(Number.isFinite(safeDivide(10, 0))).toBe(true);
   });
 
-  it('formats odds with two decimals', () => {
+  it('formats odds with two decimals even >= 1000', () => {
     expect(formatOdds(4.85)).toBe('4.85');
+    expect(formatOdds(1250.5)).toBe('1250.50');
     expect(formatOdds(0)).toBe('1.00');
   });
 });

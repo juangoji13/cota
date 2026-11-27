@@ -39,6 +39,19 @@ export function ManualBetDrawer({
       toast.error('Ingresa el partido');
       return;
     }
+    const targetNum = Number(targetValue);
+    if (!Number.isFinite(targetNum) || targetNum <= 0) {
+      toast.error('Ingresa una línea válida');
+      return;
+    }
+    if (!Number.isFinite(numericStake) || numericStake <= 0) {
+      toast.error('Ingresa un monto válido');
+      return;
+    }
+    if (!Number.isFinite(numericOdds) || numericOdds < 1) {
+      toast.error('La cuota debe ser mayor o igual a 1.00');
+      return;
+    }
     const bk = bookmakers.find((b) => b.id === bookmakerId) ?? bookmakers[0];
     const betId = `bet-${Date.now()}`;
     const bet: Bet = {

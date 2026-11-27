@@ -149,8 +149,17 @@ export function ScannerDrawer({
     toast.success('Ticket guardado');
   }
 
+  function handleDrawerOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      setDraft(null);
+      setPreviews([]);
+      setIsDuplicate(false);
+    }
+    onOpenChange(nextOpen);
+  }
+
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+    <Drawer.Root open={open} onOpenChange={handleDrawerOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
         <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl max-h-[88dvh] flex flex-col max-w-md mx-auto">
@@ -271,6 +280,22 @@ export function ScannerDrawer({
                     />
                   </div>
                 </div>
+
+                {draft.status === 'cashout' && (
+                  <div>
+                    <label className="block text-xs text-[#666666] mb-1">
+                      Monto recibido (Cash Out)
+                    </label>
+                    <input
+                      type="number"
+                      value={draft.actual_payout}
+                      onChange={(e) =>
+                        setDraft({ ...draft, actual_payout: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                    />
+                  </div>
+                )}
 
                 <label className="flex items-center justify-between py-2 border-b border-[#EAEAEA] text-sm">
                   <span>Apuesta gratis (Freebet)</span>

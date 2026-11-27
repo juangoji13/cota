@@ -23,8 +23,8 @@ export function SharedBetPage({ token, initialData = null }: SharedBetPageProps)
 
     async function load() {
       if (isSupabaseConfigured && supabase) {
-        const { data } = await supabase.rpc('get_shared_bet', { p_token: token });
-        if (data) {
+        const { data, error } = await supabase.rpc('get_shared_bet', { p_token: token });
+        if (!error && data) {
           setBet(data as SharedBetPublic);
           setLoading(false);
           return;
@@ -97,9 +97,13 @@ export function SharedBetPage({ token, initialData = null }: SharedBetPageProps)
                 ? 'Ganado'
                 : bet.status === 'lost'
                   ? 'Perdido'
-                  : bet.status === 'live'
-                    ? 'En juego'
-                    : 'Pendiente'}
+                  : bet.status === 'cashout'
+                    ? 'Cash Out'
+                    : bet.status === 'void'
+                      ? 'Nulo'
+                      : bet.status === 'live'
+                        ? 'En juego'
+                        : 'Pendiente'}
             </span>
           </div>
 

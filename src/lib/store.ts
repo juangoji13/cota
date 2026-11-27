@@ -153,7 +153,9 @@ export function computeWalletSummary(
   transactions: WalletTransaction[],
   bets: Bet[]
 ): WalletSummary {
-  const available_balance = bookmakers.reduce((sum, b) => sum + b.current_balance, 0);
+  const available_balance = bookmakers
+    .filter((b) => b.is_active)
+    .reduce((sum, b) => sum + b.current_balance, 0);
   const deposits = transactions
     .filter((t) => t.type === 'deposit')
     .reduce((sum, t) => sum + t.amount, 0);
@@ -234,7 +236,7 @@ export function computePerformanceMetrics(
   let running = 0;
   const ordered = [...settled]
     .filter((b) => b.status === 'won' || b.status === 'lost')
-    .sort((a, b) => a.placed_at.localeCompare(b.placed_at));
+    .sort((a, b) => Date.parse(a.placed_at) - Date.parse(b.placed_at));
   for (const b of ordered) {
     if (b.status === 'won') {
       running += 1;

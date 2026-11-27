@@ -17,6 +17,16 @@ Reglas estrictas:
 5. Mercados soportados: NBA (Ganador, Hándicap, Total puntos, Puntos, Rebotes, Asistencias, Triples, P+R+A) y Fútbol (Ganador 1X2, Doble oportunidad, Ambos anotan, Más/Menos goles, Córners, Tarjetas, Goles, Asistencias, Remates totales, Remates al arco).
 Devuelve ÚNICAMENTE un JSON válido que cumpla el esquema.`;
 
+export class ScannerConfigError extends Error {
+  statusCode = 503;
+}
+
+export function stripMarkdownJsonFences(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
 export async function scanTicketImages(
   rawBody: unknown,
   apiKey = process.env.GEMINI_API_KEY
@@ -24,7 +34,7 @@ export async function scanTicketImages(
   const parsedRequest = ScanRequestSchema.parse(rawBody);
 
   if (!apiKey || apiKey === 'your-gemini-api-key') {
-    throw new Error('GEMINI_API_KEY no configurada en el servidor');
+    throw new ScannerConfigError('GEMINI_API_KEY no configurada en el servidor');
   }
 
   const ai = new GoogleGenAI({ apiKey });
@@ -46,8 +56,14 @@ export async function scanTicketImages(
     },
   });
 
-  const text = response.text ?? '';
-  const rawJson = JSON.parse(text);
+  const text = stripMarkdownJsonFences(response.text ?? '');
+  let rawJson: unknown;
+  try {
+    rawJson = JSON.parse(text);
+  } catch {
+    throw new Error('La respuesta de Gemini no contiene JSON válido');
+  }
+
   const validated = ScannedTicketSchema.parse(rawJson);
 
   return {
