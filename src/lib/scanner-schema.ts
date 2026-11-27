@@ -75,11 +75,20 @@ export function detectDuplicateTicket(
     legs: Array<{ match_name: string; market_type: string; target_value: number }>;
   }>
 ): boolean {
+  const candidateKeys = candidate.legs
+    .map((l) => `${l.match_name.trim().toLowerCase()}|${l.market_type.trim().toLowerCase()}|${l.target_value}`)
+    .sort();
+
   return existing.some((bet) => {
-    const sameBookmaker = (bet.bookmaker_name ?? '') === candidate.bookmaker;
+    const sameBookmaker = (bet.bookmaker_name ?? '').toLowerCase() === candidate.bookmaker.toLowerCase();
     const sameStake = Math.abs(bet.stake - candidate.stake) < 1;
     const sameOdds = Math.abs(bet.total_odds - candidate.total_odds) < 0.02;
     const sameLegsCount = bet.legs.length === candidate.legs.length;
-    return sameBookmaker && sameStake && sameOdds && sameLegsCount;
+    if (!sameBookmaker || !sameStake || !sameOdds || !sameLegsCount) return false;
+
+    const existingKeys = bet.legs
+      .map((l) => `${l.match_name.trim().toLowerCase()}|${l.market_type.trim().toLowerCase()}|${l.target_value}`)
+      .sort();
+    return candidateKeys.every((k, idx) => k === existingKeys[idx]);
   });
 }

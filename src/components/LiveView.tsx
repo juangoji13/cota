@@ -1,7 +1,7 @@
 import NumberFlow from '@number-flow/react';
 import { Share2 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { triggerEditorialConfetti } from '../lib/confetti';
 import { formatAmount, formatOdds } from '../lib/format';
@@ -9,6 +9,7 @@ import type { Bet } from '../types/cota';
 
 interface LiveViewProps {
   bets: Bet[];
+  activeBookmakers: string[];
   selectedBookmaker: string;
   onSelectBookmaker: (name: string) => void;
   privacyMode: boolean;
@@ -18,10 +19,9 @@ interface LiveViewProps {
   onWinParlay: (betId: string) => void;
 }
 
-const BOOKMAKER_FILTERS = ['Todas', 'BetPlay', 'RushBet', 'Betano'];
-
 export function LiveView({
   bets,
+  activeBookmakers,
   selectedBookmaker,
   onSelectBookmaker,
   privacyMode,
@@ -33,6 +33,19 @@ export function LiveView({
   const prefersReduced = useReducedMotion();
   const [flyingBetId, setFlyingBetId] = useState<string | null>(null);
   const [recoilingBetId, setRecoilingBetId] = useState<string | null>(null);
+  const [processingBetId, setProcessingBetId] = useState<string | null>(null);
+  const [cashoutPromptId, setCashoutPromptId] = useState<string | null>(null);
+  const [cashoutInput, setCashoutInput] = useState('');
+  const [justWonLegIds, setJustWonLegIds] = useState<Set<string>>(() => new Set());
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => clearTimeout(id));
+    };
+  }, []);
+
+  const bookmakerFilters = ['Todas', ...activeBookmakers];
 
   const activeBets = bets.filter(
     (b) =>
@@ -42,24 +55,47 @@ export function LiveView({
 
   const totalPotential = activeBets.reduce((s, b) => s + b.potential_payout, 0);
 
-  function handleCashOutClick(bet: Bet) {
-    const suggested = Math.round(bet.stake * 1.45);
+  function openCashOutPrompt(bet: Bet) {
+    setCashoutPromptId(bet.id);
+    setCashoutInput(String(Math.round(bet.stake * 1.45)));
+  }
+
+  function handleConfirmCashOut(bet: Bet) {
+    if (processingBetId) return;
+    const amount = Number(cashoutInput);
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error('Ingresa un monto de Cash Out válido');
+      return;
+    }
+    setProcessingBetId(bet.id);
+    setCashoutPromptId(null);
     setFlyingBetId(bet.id);
-    setTimeout(() => {
-      onCashOut(bet.id, suggested);
+    const id = window.setTimeout(() => {
+      onCashOut(bet.id, amount);
       setFlyingBetId(null);
+      setProcessingBetId(null);
       toast.success('Cash Out abonado a billetera');
     }, prefersReduced ? 10 : 380);
+    timersRef.current.push(id);
   }
 
   function handleWinClick(bet: Bet) {
+    if (processingBetId) return;
+    setProcessingBetId(bet.id);
     setRecoilingBetId(bet.id);
     triggerEditorialConfetti();
-    setTimeout(() => {
+    const id = window.setTimeout(() => {
       onWinParlay(bet.id);
       setRecoilingBetId(null);
+      setProcessingBetId(null);
       toast.success('¡Parlay adentro!');
     }, prefersReduced ? 10 : 320);
+    timersRef.current.push(id);
+  }
+
+  function handleLegWonClick(betId: string, legId: string) {
+    setJustWonLegIds((prev) => new Set(prev).add(legId));
+    onMarkLegWon(betId, legId);
   }
 
   function handleShare(bet: Bet) {
@@ -72,7 +108,7 @@ export function LiveView({
     <section className="space-y-6">
       {/* Plain typographic bookmaker filter — ZERO pills or filled chips */}
       <div className="flex items-center gap-5 border-b border-[#EAEAEA] pb-3 overflow-x-auto">
-        {BOOKMAKER_FILTERS.map((name) => {
+        {bookmakerFilters.map((name) => {
           const active = selectedBookmaker === name;
           return (
             <button
@@ -127,6 +163,8 @@ export function LiveView({
                 {activeBets.map((bet) => {
                   const isFlying = flyingBetId === bet.id;
                   const isRecoiling = recoilingBetId === bet.id;
+                  const isProcessing = processingBetId === bet.id;
+                  const showingCashout = cashoutPromptId === bet.id;
                   return (
                     <motion.article
                       key={bet.id}
@@ -160,18 +198,15 @@ export function LiveView({
                         </div>
                       </div>
 
-                      <ul className="divide-y divide-[#EAEAEA] border-t border-[#EAEAEA]">
+                      <ul className="divide-y divide-[#EAEAEA] border-t border-[#EAEAEA] perspective-1200">
                         {bet.legs.map((leg) => {
                           const isWon = leg.status === 'won';
                           const isVoid = leg.status === 'void';
+                          const shouldFlip = justWonLegIds.has(leg.id) && isWon && !prefersReduced;
                           return (
                             <motion.li
                               key={leg.id}
-                              animate={
-                                isWon && !prefersReduced
-                                  ? { rotateX: [0, 360] }
-                                  : { rotateX: 0 }
-                              }
+                              animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
                               transition={{ duration: 0.45, ease: 'easeOut' }}
                               className="py-3 flex items-center justify-between gap-3"
                             >
@@ -203,7 +238,7 @@ export function LiveView({
                                   <>
                                     <button
                                       type="button"
-                                      onClick={() => onMarkLegWon(bet.id, leg.id)}
+                                      onClick={() => handleLegWonClick(bet.id, leg.id)}
                                       className="text-xs text-[#10B981] font-medium"
                                     >
                                       Cumplida
@@ -226,19 +261,48 @@ export function LiveView({
                         })}
                       </ul>
 
+                      {showingCashout && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="number"
+                            value={cashoutInput}
+                            onChange={(e) => setCashoutInput(e.target.value)}
+                            aria-label="Monto Cash Out"
+                            className="w-32 border-b border-[#111111] py-1 text-sm tabular-nums outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => handleConfirmCashOut(bet)}
+                            className="text-xs font-medium text-[#111111] underline underline-offset-4"
+                          >
+                            Confirmar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCashoutPromptId(null)}
+                            className="text-xs text-[#888888]"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
+
                       <div className="flex items-center justify-between pt-1 text-xs">
                         <div className="flex items-center gap-4">
                           <button
                             type="button"
-                            onClick={() => handleCashOutClick(bet)}
-                            className="font-medium text-[#111111] underline underline-offset-4"
+                            disabled={isProcessing}
+                            onClick={() => openCashOutPrompt(bet)}
+                            className="font-medium text-[#111111] underline underline-offset-4 disabled:opacity-40"
                           >
                             Cash Out
                           </button>
                           <button
                             type="button"
+                            disabled={isProcessing}
                             onClick={() => handleWinClick(bet)}
-                            className="font-medium text-[#10B981]"
+                            className="font-medium text-[#10B981] disabled:opacity-40"
                           >
                             Cerrar ganado
                           </button>

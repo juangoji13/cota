@@ -28,27 +28,71 @@ import { SharedBetPage } from './pages/SharedBetPage';
 import type { Bet, Bookmaker, WalletTransaction } from './types/cota';
 
 const TAB_ORDER: TabKey[] = ['live', 'history', 'wallet', 'profile'];
+const LOCAL_STORAGE_KEY = 'cota:local-state:v1';
+
+interface LocalState {
+  bookmakers: Bookmaker[];
+  bets: Bet[];
+  transactions: WalletTransaction[];
+  privacyMode: boolean;
+}
+
+function loadLocalState(): LocalState {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalState>;
+      return {
+        bookmakers: parsed.bookmakers ?? DEFAULT_BOOKMAKERS,
+        bets: parsed.bets ?? INITIAL_BETS,
+        transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
+        privacyMode: Boolean(parsed.privacyMode),
+      };
+    }
+  } catch {
+    // Fallback to initial defaults
+  }
+  return {
+    bookmakers: DEFAULT_BOOKMAKERS,
+    bets: INITIAL_BETS,
+    transactions: INITIAL_TRANSACTIONS,
+    privacyMode: false,
+  };
+}
 
 export function App() {
   const prefersReduced = useReducedMotion();
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [authenticated, setAuthenticated] = useState(!isSupabaseConfigured);
 
+  const initial = useMemo(() => loadLocalState(), []);
   const [activeTab, setActiveTab] = useState<TabKey>('live');
   const [tabDirection, setTabDirection] = useState(1);
   const [isSettingsFlipped, setIsSettingsFlipped] = useState(false);
 
-  const [privacyMode, setPrivacyMode] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState(initial.privacyMode);
   const [selectedBookmaker, setSelectedBookmaker] = useState('Todas');
   const [walletImpactKey, setWalletImpactKey] = useState(0);
 
-  const [bookmakers, setBookmakers] = useState<Bookmaker[]>(DEFAULT_BOOKMAKERS);
-  const [bets, setBets] = useState<Bet[]>(INITIAL_BETS);
-  const [transactions, setTransactions] = useState<WalletTransaction[]>(INITIAL_TRANSACTIONS);
+  const [bookmakers, setBookmakers] = useState<Bookmaker[]>(initial.bookmakers);
+  const [bets, setBets] = useState<Bet[]>(initial.bets);
+  const [transactions, setTransactions] = useState<WalletTransaction[]>(initial.transactions);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [moveMoneyOpen, setMoveMoneyOpen] = useState(false);
+
+  useEffect(() => {
+    if (isSupabaseConfigured) return;
+    try {
+      window.localStorage.setItem(
+        LOCAL_STORAGE_KEY,
+        JSON.stringify({ bookmakers, bets, transactions, privacyMode })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [bookmakers, bets, transactions, privacyMode]);
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname);
@@ -85,6 +129,11 @@ export function App() {
 
   const monthlyEvolution = useMemo(() => computeMonthlyEvolution(bets), [bets]);
 
+  const activeBookmakerNames = useMemo(
+    () => bookmakers.filter((b) => b.is_active).map((b) => b.name),
+    [bookmakers]
+  );
+
   function handleSelectTab(next: TabKey) {
     const prevIdx = TAB_ORDER.indexOf(activeTab);
     const nextIdx = TAB_ORDER.indexOf(next);
@@ -94,26 +143,47 @@ export function App() {
 
   function handleSaveBet(newBet: Bet) {
     setBets((prev) => [newBet, ...prev]);
-    if (!newBet.is_freebet) {
+
+    const settledCredit =
+      newBet.status === 'won' || newBet.status === 'cashout' ? newBet.actual_payout : 0;
+    const stakeDeduction = newBet.is_freebet ? 0 : newBet.stake;
+    const netDelta = settledCredit - stakeDeduction;
+
+    if (netDelta !== 0) {
       setBookmakers((prev) =>
         prev.map((bk) =>
           bk.id === newBet.bookmaker_id
-            ? { ...bk, current_balance: bk.current_balance - newBet.stake }
+            ? { ...bk, current_balance: bk.current_balance + netDelta }
             : bk
         )
       );
-      setTransactions((prev) => [
-        {
-          id: `tx-${Date.now()}`,
-          bookmaker_id: newBet.bookmaker_id,
-          bookmaker_name: newBet.bookmaker_name,
-          bet_id: newBet.id,
-          type: 'stake',
-          amount: newBet.stake,
-          created_at: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+    }
+
+    const newTxs: WalletTransaction[] = [];
+    if (!newBet.is_freebet && newBet.stake > 0) {
+      newTxs.push({
+        id: `tx-stake-${Date.now()}`,
+        bookmaker_id: newBet.bookmaker_id,
+        bookmaker_name: newBet.bookmaker_name,
+        bet_id: newBet.id,
+        type: 'stake',
+        amount: newBet.stake,
+        created_at: new Date().toISOString(),
+      });
+    }
+    if (settledCredit > 0) {
+      newTxs.push({
+        id: `tx-payout-${Date.now() + 1}`,
+        bookmaker_id: newBet.bookmaker_id,
+        bookmaker_name: newBet.bookmaker_name,
+        bet_id: newBet.id,
+        type: newBet.status === 'cashout' ? 'cashout' : 'payout',
+        amount: settledCredit,
+        created_at: new Date().toISOString(),
+      });
+    }
+    if (newTxs.length > 0) {
+      setTransactions((prev) => [...newTxs, ...prev]);
     }
   }
 
@@ -152,7 +222,36 @@ export function App() {
   }
 
   function handleVoidLeg(betId: string, legId: string) {
-    setBets((prev) => prev.map((b) => (b.id === betId ? applyVoidToLeg(b, legId) : b)));
+    const target = bets.find((b) => b.id === betId);
+    if (!target) return;
+    const updated = applyVoidToLeg(target, legId);
+
+    setBets((prev) => prev.map((b) => (b.id === betId ? updated : b)));
+
+    if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0) {
+      setBookmakers((prev) =>
+        prev.map((bk) =>
+          bk.id === updated.bookmaker_id
+            ? { ...bk, current_balance: bk.current_balance + updated.stake }
+            : bk
+        )
+      );
+      setTransactions((prev) => [
+        {
+          id: `tx-void-${Date.now()}`,
+          bookmaker_id: updated.bookmaker_id,
+          bookmaker_name: updated.bookmaker_name,
+          bet_id: updated.id,
+          type: 'void_refund',
+          amount: updated.stake,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      toast.success('Ticket anulado y saldo reembolsado');
+      return;
+    }
+
     toast.success('Línea anulada y cuota recalculada');
   }
 
@@ -167,6 +266,18 @@ export function App() {
           : bk
       )
     );
+    setTransactions((prev) => [
+      {
+        id: `tx-cashout-${Date.now()}`,
+        bookmaker_id: target.bookmaker_id,
+        bookmaker_name: target.bookmaker_name,
+        bet_id: target.id,
+        type: 'cashout',
+        amount,
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
     setWalletImpactKey((k) => k + 1);
   }
 
@@ -192,6 +303,18 @@ export function App() {
           : bk
       )
     );
+    setTransactions((prev) => [
+      {
+        id: `tx-payout-${Date.now()}`,
+        bookmaker_id: target.bookmaker_id,
+        bookmaker_name: target.bookmaker_name,
+        bet_id: target.id,
+        type: 'payout',
+        amount: target.potential_payout,
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
     setWalletImpactKey((k) => k + 1);
   }
 
@@ -223,6 +346,7 @@ export function App() {
       >
         {/* Front Face */}
         <div
+          aria-hidden={isSettingsFlipped}
           className={`backface-hidden min-h-dvh pb-28 ${
             isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
@@ -265,6 +389,7 @@ export function App() {
                 {activeTab === 'live' && (
                   <LiveView
                     bets={bets}
+                    activeBookmakers={activeBookmakerNames}
                     selectedBookmaker={selectedBookmaker}
                     onSelectBookmaker={setSelectedBookmaker}
                     privacyMode={privacyMode}
@@ -294,20 +419,12 @@ export function App() {
               </motion.div>
             </AnimatePresence>
           </main>
-
-          <BottomDock
-            activeTab={activeTab}
-            onSelectTab={handleSelectTab}
-            onActionScan={() => setScannerOpen(true)}
-            onActionManual={() => setManualOpen(true)}
-            onActionMoveMoney={() => setMoveMoneyOpen(true)}
-            walletImpactKey={walletImpactKey}
-          />
         </div>
 
         {/* Back Face (Cara B: Configuración) */}
         <div
-          className={`backface-hidden absolute inset-0 bg-[#111111] ${
+          aria-hidden={!isSettingsFlipped}
+          className={`backface-hidden fixed inset-0 overflow-y-auto bg-[#111111] ${
             !isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
           style={{ transform: 'rotateY(180deg)' }}
@@ -330,6 +447,18 @@ export function App() {
           />
         </div>
       </motion.div>
+
+      {/* BottomDock outside preserve-3d so position:fixed anchors to viewport */}
+      {!isSettingsFlipped && (
+        <BottomDock
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          onActionScan={() => setScannerOpen(true)}
+          onActionManual={() => setManualOpen(true)}
+          onActionMoveMoney={() => setMoveMoneyOpen(true)}
+          walletImpactKey={walletImpactKey}
+        />
+      )}
 
       <ScannerDrawer
         open={scannerOpen}

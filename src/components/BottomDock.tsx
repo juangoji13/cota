@@ -1,6 +1,6 @@
 import { Activity, Clock, Plus, User, Wallet } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export type TabKey = 'live' | 'history' | 'wallet' | 'profile';
 
@@ -29,6 +29,15 @@ export function BottomDock({
   walletImpactKey = 0,
 }: BottomDockProps) {
   const [fabOpen, setFabOpen] = useState(false);
+
+  useEffect(() => {
+    if (!fabOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFabOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fabOpen]);
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none pb-[max(1rem,env(safe-area-inset-bottom))] px-5">

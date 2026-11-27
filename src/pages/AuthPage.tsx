@@ -33,6 +33,13 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           toast.error('Necesitas un código de invitación válido');
           return;
         }
+        const { data: validCode, error: valErr } = await supabase.rpc('validate_invite_code', {
+          p_code: inviteCode.trim(),
+        });
+        if (valErr || !validCode) {
+          toast.error('Código de invitación inválido o ya utilizado');
+          return;
+        }
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
         if (data.user) {
@@ -41,7 +48,8 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
             p_display_name: displayName.trim() || 'Jugador',
           });
           if (rpcErr || !redeemed) {
-            toast.error('Código de invitación inválido o ya utilizado');
+            await supabase.auth.signOut();
+            toast.error('No se pudo activar el código de invitación');
             return;
           }
           onAuthenticated();

@@ -19,9 +19,9 @@ export function calculatePotentialPayout(
     return 0;
   }
   if (isFreebet) {
-    return Math.max(0, stake * totalOdds - stake);
+    return Math.max(0, Math.round(stake * totalOdds - stake));
   }
-  return stake * totalOdds;
+  return Math.round(stake * totalOdds);
 }
 
 export function calculateTotalOdds(
@@ -89,6 +89,7 @@ export function applyVoidToLeg(
     potential_payout: newPotentialPayout,
     status: allVoid ? 'void' : bet.status,
     actual_payout: allVoid && !bet.is_freebet ? bet.stake : bet.actual_payout,
+    settled_at: allVoid ? new Date().toISOString() : bet.settled_at,
   };
 }
 
