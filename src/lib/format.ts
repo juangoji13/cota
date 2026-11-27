@@ -8,7 +8,8 @@ const intFormatter = new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 0,
 });
 
-const oddsFormatter = new Intl.NumberFormat('es-CO', {
+const oddsFormatter = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
@@ -29,7 +30,7 @@ export function formatSignedAmount(value: number, privacyMode = false): string {
 
 export function formatOdds(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '1.00';
-  return oddsFormatter.format(value).replace(',', '.');
+  return oddsFormatter.format(value);
 }
 
 export function formatPercent(value: number): string {

@@ -31,6 +31,11 @@ export function MoveMoneyDrawer({
       toast.error('Ingresa un monto válido');
       return;
     }
+    const targetBookmaker = bookmakers.find((b) => b.id === bookmakerId);
+    if (type === 'withdrawal' && targetBookmaker && num > targetBookmaker.current_balance) {
+      toast.error('Saldo insuficiente en esta casa');
+      return;
+    }
     onMoveMoney(bookmakerId, type, num);
     onOpenChange(false);
     toast.success(type === 'deposit' ? 'Depósito registrado' : 'Retiro registrado');

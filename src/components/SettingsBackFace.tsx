@@ -73,14 +73,16 @@ export function SettingsBackFace({
             <h2 className="text-xs text-white/50">Casas de apuestas</h2>
             <ul className="divide-y divide-white/15 border-t border-b border-white/15">
               {bookmakers.map((bk) => (
-                <li key={bk.id} className="py-3.5 flex items-center justify-between text-sm">
-                  <span>{bk.name}</span>
-                  <input
-                    type="checkbox"
-                    checked={bk.is_active}
-                    onChange={() => onToggleBookmaker(bk.id)}
-                    className="accent-[#10B981] w-4 h-4"
-                  />
+                <li key={bk.id}>
+                  <label className="py-3.5 flex items-center justify-between text-sm cursor-pointer">
+                    <span>{bk.name}</span>
+                    <input
+                      type="checkbox"
+                      checked={bk.is_active}
+                      onChange={() => onToggleBookmaker(bk.id)}
+                      className="accent-[#10B981] w-4 h-4"
+                    />
+                  </label>
                 </li>
               ))}
             </ul>
