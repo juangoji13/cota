@@ -47,6 +47,24 @@ export const FootballSummarySchema = z.object({
       })
     ),
   }),
+  boxscore: z
+    .object({
+      teams: z
+        .array(
+          z.object({
+            statistics: z
+              .array(
+                z.object({
+                  name: z.string(),
+                  displayValue: z.string().default('0'),
+                })
+              )
+              .default([]),
+          })
+        )
+        .default([]),
+    })
+    .optional(),
 });
 
 export type NbaBoxscore = z.infer<typeof NbaBoxscoreSchema>;
@@ -190,6 +208,20 @@ export function extractNbaStat(
   return { currentValue: s.points, isStarted, isFinal, found: true };
 }
 
+function sumFootballTeamStat(summary: FootballSummary, statNames: string[]): number {
+  const teams = summary.boxscore?.teams ?? [];
+  let total = 0;
+  for (const team of teams) {
+    for (const st of team.statistics) {
+      if (statNames.includes(st.name)) {
+        const num = Number(st.displayValue);
+        if (Number.isFinite(num)) total += num;
+      }
+    }
+  }
+  return total;
+}
+
 export function extractFootballStat(
   summary: FootballSummary,
   marketType: string
@@ -206,6 +238,26 @@ export function extractFootballStat(
 
   if (market.includes('ambos') || market.includes('btts')) {
     return { currentValue: homeGoals > 0 && awayGoals > 0 ? 1 : 0, isStarted, isFinal };
+  }
+  if (market.includes('córner') || market.includes('corner')) {
+    return { currentValue: sumFootballTeamStat(summary, ['wonCorners']), isStarted, isFinal };
+  }
+  if (market.includes('tarjeta')) {
+    return {
+      currentValue: sumFootballTeamStat(summary, ['yellowCards', 'redCards']),
+      isStarted,
+      isFinal,
+    };
+  }
+  if (market.includes('arco')) {
+    return { currentValue: sumFootballTeamStat(summary, ['shotsOnTarget']), isStarted, isFinal };
+  }
+  if (market.includes('remate')) {
+    return { currentValue: sumFootballTeamStat(summary, ['totalShots']), isStarted, isFinal };
+  }
+  if (market.includes('ganador') || market.includes('1x2')) {
+    const winnerCode = homeGoals > awayGoals ? 1 : awayGoals > homeGoals ? 2 : 0;
+    return { currentValue: winnerCode, isStarted, isFinal };
   }
   return { currentValue: homeGoals + awayGoals, isStarted, isFinal };
 }
