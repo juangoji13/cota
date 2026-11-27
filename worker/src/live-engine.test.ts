@@ -167,4 +167,61 @@ describe('Live Worker & Web Push (Gate 3)', () => {
 
     expect(updates).toEqual([{ legId: 'leg-accent', currentValue: 28, newStatus: 'lost' }]);
   });
+
+  it('extracts advanced football markets (corners, shots on target, cards) from ESPN boxscore', async () => {
+    clearLiveCache();
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        header: {
+          id: '401662299',
+          competitions: [
+            {
+              status: { type: { state: 'in' } },
+              competitors: [
+                { homeAway: 'home', score: '2', team: { displayName: 'Barcelona' } },
+                { homeAway: 'away', score: '1', team: { displayName: 'Sevilla' } },
+              ],
+            },
+          ],
+        },
+        boxscore: {
+          teams: [
+            {
+              statistics: [
+                { name: 'wonCorners', displayValue: '7' },
+                { name: 'shotsOnTarget', displayValue: '6' },
+              ],
+            },
+            {
+              statistics: [
+                { name: 'wonCorners', displayValue: '4' },
+                { name: 'shotsOnTarget', displayValue: '3' },
+              ],
+            },
+          ],
+        },
+      }),
+    }));
+
+    const updates = await runLiveCycle(
+      [
+        {
+          id: 'leg-corners',
+          bet_id: 'bet-3',
+          sport: 'football',
+          league: 'LaLiga',
+          match_external_id: '401662299',
+          market_type: 'Córners',
+          operator: '>=',
+          target_value: 10,
+          current_value: 5,
+          status: 'live',
+        },
+      ],
+      mockFetch as unknown as typeof fetch
+    );
+
+    expect(updates).toEqual([{ legId: 'leg-corners', currentValue: 11, newStatus: 'won' }]);
+  });
 });

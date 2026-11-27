@@ -17,6 +17,7 @@ interface LiveViewProps {
   onVoidLeg: (betId: string, legId: string) => void;
   onCashOut: (betId: string, amount: number) => void;
   onWinParlay: (betId: string) => void;
+  onEditBet: (bet: Bet) => void;
 }
 
 export function LiveView({
@@ -29,6 +30,7 @@ export function LiveView({
   onVoidLeg,
   onCashOut,
   onWinParlay,
+  onEditBet,
 }: LiveViewProps) {
   const prefersReduced = useReducedMotion();
   const [flyingBetId, setFlyingBetId] = useState<string | null>(null);
@@ -305,6 +307,13 @@ export function LiveView({
                             className="font-medium text-[#10B981] disabled:opacity-40"
                           >
                             Cerrar ganado
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEditBet(bet)}
+                            className="text-[#666666] hover:text-[#111111]"
+                          >
+                            Editar
                           </button>
                         </div>
                         <button

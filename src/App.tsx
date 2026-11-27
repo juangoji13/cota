@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { BottomDock, type TabKey } from './components/BottomDock';
 import { CotaLogo } from './components/CotaLogo';
+import { EditBetDrawer } from './components/EditBetDrawer';
 import { HistoryView } from './components/HistoryView';
 import { LiveView } from './components/LiveView';
 import { ManualBetDrawer } from './components/ManualBetDrawer';
@@ -14,12 +15,18 @@ import { SettingsBackFace } from './components/SettingsBackFace';
 import { WalletView } from './components/WalletView';
 import { applyCashOut, applyVoidToLeg } from './lib/finance';
 import {
+  cashoutBetRemote,
+  fetchRemoteAppState,
+  loadLocalAppState,
+  moveMoneyRemote,
+  placeBetRemote,
+  saveLocalAppState,
+  settleBetWonRemote,
+} from './lib/repository';
+import {
   computeMonthlyEvolution,
   computePerformanceMetrics,
   computeWalletSummary,
-  DEFAULT_BOOKMAKERS,
-  INITIAL_BETS,
-  INITIAL_TRANSACTIONS,
 } from './lib/store';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { useRealtimeBets } from './lib/useRealtimeBets';
@@ -28,44 +35,13 @@ import { SharedBetPage } from './pages/SharedBetPage';
 import type { Bet, Bookmaker, WalletTransaction } from './types/cota';
 
 const TAB_ORDER: TabKey[] = ['live', 'history', 'wallet', 'profile'];
-const LOCAL_STORAGE_KEY = 'cota:local-state:v1';
-
-interface LocalState {
-  bookmakers: Bookmaker[];
-  bets: Bet[];
-  transactions: WalletTransaction[];
-  privacyMode: boolean;
-}
-
-function loadLocalState(): LocalState {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<LocalState>;
-      return {
-        bookmakers: parsed.bookmakers ?? DEFAULT_BOOKMAKERS,
-        bets: parsed.bets ?? INITIAL_BETS,
-        transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
-        privacyMode: Boolean(parsed.privacyMode),
-      };
-    }
-  } catch {
-    // Fallback to initial defaults
-  }
-  return {
-    bookmakers: DEFAULT_BOOKMAKERS,
-    bets: INITIAL_BETS,
-    transactions: INITIAL_TRANSACTIONS,
-    privacyMode: false,
-  };
-}
 
 export function App() {
   const prefersReduced = useReducedMotion();
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const [authenticated, setAuthenticated] = useState(!isSupabaseConfigured);
 
-  const initial = useMemo(() => loadLocalState(), []);
+  const initial = useMemo(() => loadLocalAppState(), []);
   const [activeTab, setActiveTab] = useState<TabKey>('live');
   const [tabDirection, setTabDirection] = useState(1);
   const [isSettingsFlipped, setIsSettingsFlipped] = useState(false);
@@ -81,17 +57,10 @@ export function App() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [moveMoneyOpen, setMoveMoneyOpen] = useState(false);
+  const [editingBet, setEditingBet] = useState<Bet | null>(null);
 
   useEffect(() => {
-    if (isSupabaseConfigured) return;
-    try {
-      window.localStorage.setItem(
-        LOCAL_STORAGE_KEY,
-        JSON.stringify({ bookmakers, bets, transactions, privacyMode })
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
+    saveLocalAppState({ bookmakers, bets, transactions, privacyMode });
   }, [bookmakers, bets, transactions, privacyMode]);
 
   useEffect(() => {
@@ -111,9 +80,20 @@ export function App() {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  const refreshFromBackend = useCallback(() => {
-    // Hooked for Supabase Realtime updates
+  const refreshFromBackend = useCallback(async () => {
+    const remote = await fetchRemoteAppState();
+    if (!remote) return;
+    setBookmakers(remote.bookmakers);
+    setBets(remote.bets);
+    setTransactions(remote.transactions);
+    setPrivacyMode(remote.privacyMode);
   }, []);
+
+  useEffect(() => {
+    if (authenticated && isSupabaseConfigured) {
+      refreshFromBackend();
+    }
+  }, [authenticated, refreshFromBackend]);
 
   useRealtimeBets(refreshFromBackend);
 
@@ -185,6 +165,20 @@ export function App() {
     if (newTxs.length > 0) {
       setTransactions((prev) => [...newTxs, ...prev]);
     }
+    placeBetRemote(newBet).catch(() => {});
+  }
+
+  function handleSaveEditBet(updated: Bet, stakeDelta: number) {
+    setBets((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    if (stakeDelta !== 0) {
+      setBookmakers((prev) =>
+        prev.map((bk) =>
+          bk.id === updated.bookmaker_id
+            ? { ...bk, current_balance: bk.current_balance - stakeDelta }
+            : bk
+        )
+      );
+    }
   }
 
   function handleMoveMoney(bookmakerId: string, type: 'deposit' | 'withdrawal', amount: number) {
@@ -204,6 +198,7 @@ export function App() {
       },
       ...prev,
     ]);
+    moveMoneyRemote(bookmakerId, type, amount).catch(() => {});
   }
 
   function handleMarkLegWon(betId: string, legId: string) {
@@ -279,6 +274,7 @@ export function App() {
       ...prev,
     ]);
     setWalletImpactKey((k) => k + 1);
+    cashoutBetRemote(betId, amount).catch(() => {});
   }
 
   function handleWinParlay(betId: string) {
@@ -316,6 +312,7 @@ export function App() {
       ...prev,
     ]);
     setWalletImpactKey((k) => k + 1);
+    settleBetWonRemote(betId).catch(() => {});
   }
 
   if (pathname.startsWith('/p/')) {
@@ -397,6 +394,7 @@ export function App() {
                     onVoidLeg={handleVoidLeg}
                     onCashOut={handleCashOut}
                     onWinParlay={handleWinParlay}
+                    onEditBet={setEditingBet}
                   />
                 )}
                 {activeTab === 'history' && <HistoryView bets={bets} privacyMode={privacyMode} />}
@@ -479,6 +477,13 @@ export function App() {
         bookmakers={bookmakers}
         privacyMode={privacyMode}
         onMoveMoney={handleMoveMoney}
+      />
+      <EditBetDrawer
+        bet={editingBet}
+        onOpenChange={(open) => {
+          if (!open) setEditingBet(null);
+        }}
+        onSaveEdit={handleSaveEditBet}
       />
     </div>
   );
