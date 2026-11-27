@@ -1,0 +1,327 @@
+import { AlertTriangle, Upload, X } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+import { Drawer } from 'vaul';
+import { calculatePotentialPayout } from '../lib/finance';
+import { formatAmount, formatOdds } from '../lib/format';
+import { compressImageToWebP } from '../lib/image-compress';
+import {
+  deduplicateLegs,
+  detectDuplicateTicket,
+  type ScannedTicket,
+} from '../lib/scanner-schema';
+import type { Bet, Bookmaker } from '../types/cota';
+
+interface ScannerDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bookmakers: Bookmaker[];
+  existingBets: Bet[];
+  onSaveBet: (bet: Bet) => void;
+}
+
+export function ScannerDrawer({
+  open,
+  onOpenChange,
+  bookmakers,
+  existingBets,
+  onSaveBet,
+}: ScannerDrawerProps) {
+  const [previews, setPreviews] = useState<string[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [draft, setDraft] = useState<ScannedTicket | null>(null);
+  const [isDuplicate, setIsDuplicate] = useState(false);
+
+  async function handleFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const selected = Array.from(files).slice(0, 3);
+    setScanning(true);
+
+    try {
+      const compressed = await Promise.all(selected.map((f) => compressImageToWebP(f, 1080)));
+      setPreviews(compressed.map((c) => c.previewUrl));
+
+      const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
+      const res = await fetch(`${workerUrl}/api/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error('Escáner IA no disponible');
+      }
+
+      const data = (await res.json()) as ScannedTicket;
+      const cleanDraft: ScannedTicket = {
+        ...data,
+        legs: deduplicateLegs(data.legs),
+      };
+      setDraft(cleanDraft);
+      setIsDuplicate(detectDuplicateTicket(cleanDraft, existingBets));
+    } catch {
+      toast.info('Sin conexión con Gemini Worker; precargando borrador editable');
+      const fallbackDraft: ScannedTicket = {
+        bookmaker: 'BetPlay',
+        status: 'pending',
+        is_freebet: false,
+        stake: 50000,
+        total_odds: 3.12,
+        actual_payout: 0,
+        legs: [
+          {
+            sport: 'nba',
+            league: 'NBA',
+            match_name: 'Nuggets vs. Suns',
+            player_name: 'Nikola Jokic',
+            market_type: 'Rebotes',
+            operator: '>=',
+            target_value: 12,
+            leg_odds: 1.78,
+            status: 'pending',
+            is_bet_builder: false,
+          },
+          {
+            sport: 'football',
+            league: 'Serie A',
+            match_name: 'Inter vs. Milan',
+            market_type: 'Ambos anotan',
+            operator: '=',
+            target_value: 1,
+            leg_odds: 1.75,
+            status: 'pending',
+            is_bet_builder: false,
+          },
+        ],
+      };
+      setDraft(fallbackDraft);
+      setIsDuplicate(detectDuplicateTicket(fallbackDraft, existingBets));
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  function handleConfirmSave() {
+    if (!draft) return;
+    const bookmaker = bookmakers.find((b) => b.name === draft.bookmaker) ?? bookmakers[0];
+    const betId = `bet-${Date.now()}`;
+    const potential = calculatePotentialPayout(draft.stake, draft.total_odds, draft.is_freebet);
+
+    const newBet: Bet = {
+      id: betId,
+      bookmaker_id: bookmaker.id,
+      bookmaker_name: bookmaker.name,
+      status: draft.status,
+      is_freebet: draft.is_freebet,
+      stake: draft.stake,
+      total_odds: draft.total_odds,
+      potential_payout: potential,
+      actual_payout: draft.status === 'won' ? potential : draft.actual_payout,
+      share_token: crypto.randomUUID(),
+      is_shared: false,
+      placed_at: draft.placed_at ?? new Date().toISOString(),
+      settled_at:
+        draft.status === 'won' || draft.status === 'lost' || draft.status === 'cashout'
+          ? draft.settled_at ?? new Date().toISOString()
+          : null,
+      legs: draft.legs.map((l, idx) => ({
+        id: `${betId}-leg-${idx}`,
+        bet_id: betId,
+        sport: l.sport,
+        league: l.league,
+        match_name: l.match_name,
+        player_name: l.player_name ?? null,
+        market_type: l.market_type,
+        operator: l.operator,
+        target_value: l.target_value,
+        current_value: l.status === 'won' ? l.target_value : 0,
+        leg_odds: l.leg_odds,
+        status: l.status,
+      })),
+    };
+
+    onSaveBet(newBet);
+    setDraft(null);
+    setPreviews([]);
+    onOpenChange(false);
+    toast.success('Ticket guardado');
+  }
+
+  return (
+    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl max-h-[88dvh] flex flex-col max-w-md mx-auto">
+          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[#EAEAEA]" />
+          <div className="flex items-center justify-between px-5 py-4 border-b border-[#EAEAEA]">
+            <Drawer.Title className="text-base font-semibold">
+              {draft ? 'Revisar y guardar' : 'Subir capturas'}
+            </Drawer.Title>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              aria-label="Cerrar"
+              className="p-1 text-[#666666]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="overflow-y-auto px-5 py-5 space-y-5">
+            {!draft ? (
+              <label className="flex flex-col items-center justify-center border border-dashed border-[#EAEAEA] rounded-2xl py-12 px-6 cursor-pointer hover:border-[#111111] transition-colors">
+                <Upload className="w-6 h-6 text-[#111111]" />
+                <span className="mt-3 text-sm font-medium">
+                  {scanning ? 'Analizando capturas...' : 'Selecciona 1 a 3 capturas'}
+                </span>
+                <span className="mt-1 text-xs text-[#666666]">
+                  BetPlay, RushBet o Betano
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => handleFiles(e.target.files)}
+                />
+              </label>
+            ) : (
+              <>
+                {isDuplicate && (
+                  <div className="flex items-center gap-2.5 text-xs text-[#EF4444] border-b border-[#EAEAEA] pb-3">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Posible ticket duplicado detectado en tu historial.</span>
+                  </div>
+                )}
+
+                {previews.length > 0 && (
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {previews.map((src, i) => (
+                      <img
+                        key={i}
+                        src={src}
+                        alt={`Captura ${i + 1}`}
+                        className="h-16 w-12 object-cover rounded border border-[#EAEAEA]"
+                      />
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-[#666666] mb-1">Casa</label>
+                    <select
+                      value={draft.bookmaker}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          bookmaker: e.target.value as ScannedTicket['bookmaker'],
+                        })
+                      }
+                      className="w-full border-b border-[#EAEAEA] py-2 text-sm bg-transparent outline-none"
+                    >
+                      <option value="BetPlay">BetPlay</option>
+                      <option value="RushBet">RushBet</option>
+                      <option value="Betano">Betano</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[#666666] mb-1">Estado</label>
+                    <select
+                      value={draft.status}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          status: e.target.value as ScannedTicket['status'],
+                        })
+                      }
+                      className="w-full border-b border-[#EAEAEA] py-2 text-sm bg-transparent outline-none"
+                    >
+                      <option value="pending">Pendiente</option>
+                      <option value="live">En juego</option>
+                      <option value="won">Ya ganado</option>
+                      <option value="lost">Ya perdido</option>
+                      <option value="cashout">Cash Out</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-[#666666] mb-1">Monto jugado</label>
+                    <input
+                      type="number"
+                      value={draft.stake}
+                      onChange={(e) => setDraft({ ...draft, stake: Number(e.target.value) || 0 })}
+                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[#666666] mb-1">Cuota total</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={draft.total_odds}
+                      onChange={(e) =>
+                        setDraft({ ...draft, total_odds: Math.max(1, Number(e.target.value) || 1) })
+                      }
+                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between py-2 border-b border-[#EAEAEA] text-sm">
+                  <span>Apuesta gratis (Freebet)</span>
+                  <input
+                    type="checkbox"
+                    checked={draft.is_freebet}
+                    onChange={(e) => setDraft({ ...draft, is_freebet: e.target.checked })}
+                    className="accent-[#111111] w-4 h-4"
+                  />
+                </label>
+
+                <div className="divide-y divide-[#EAEAEA]">
+                  {draft.legs.map((leg, idx) => (
+                    <div key={idx} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[#666666] truncate">
+                          {leg.league} · {leg.match_name}
+                        </p>
+                        <p className="text-sm font-medium truncate">
+                          {leg.player_name ? `${leg.player_name} · ` : ''}
+                          {leg.market_type} {leg.operator} {leg.target_value}
+                        </p>
+                      </div>
+                      <span className="text-sm tabular-nums shrink-0">
+                        {formatOdds(leg.leg_odds)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 text-sm">
+                  <span className="text-[#666666]">Retorno estimado</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatAmount(
+                      calculatePotentialPayout(draft.stake, draft.total_odds, draft.is_freebet)
+                    )}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmSave}
+                  className="w-full bg-[#111111] text-white py-3.5 rounded-full text-sm font-medium"
+                >
+                  Guardar ticket
+                </button>
+              </>
+            )}
+          </div>
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
