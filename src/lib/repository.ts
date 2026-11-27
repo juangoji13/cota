@@ -1,0 +1,133 @@
+import {
+  DEFAULT_BOOKMAKERS,
+  INITIAL_BETS,
+  INITIAL_TRANSACTIONS,
+} from './store';
+import { isSupabaseConfigured, supabase } from './supabase';
+import type { Bet, Bookmaker, WalletTransaction } from '../types/cota';
+
+const LOCAL_STORAGE_KEY = 'cota:local-state:v1';
+
+export interface AppDataState {
+  bookmakers: Bookmaker[];
+  bets: Bet[];
+  transactions: WalletTransaction[];
+  privacyMode: boolean;
+}
+
+export function loadLocalAppState(): AppDataState {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppDataState>;
+      return {
+        bookmakers: parsed.bookmakers ?? DEFAULT_BOOKMAKERS,
+        bets: parsed.bets ?? INITIAL_BETS,
+        transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
+        privacyMode: Boolean(parsed.privacyMode),
+      };
+    }
+  } catch {
+    // Fallback to initial defaults
+  }
+  return {
+    bookmakers: DEFAULT_BOOKMAKERS,
+    bets: INITIAL_BETS,
+    transactions: INITIAL_TRANSACTIONS,
+    privacyMode: false,
+  };
+}
+
+export function saveLocalAppState(state: AppDataState) {
+  if (isSupabaseConfigured) return;
+  try {
+    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function fetchRemoteAppState(): Promise<AppDataState | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return null;
+
+  const [bkRes, betsRes, txRes, profRes] = await Promise.all([
+    supabase.from('bookmakers').select('*').order('sort_order', { ascending: true }),
+    supabase
+      .from('bets')
+      .select('*, bet_legs(*), bet_groups(*)')
+      .order('placed_at', { ascending: false }),
+    supabase
+      .from('wallet_transactions')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    supabase.from('profiles').select('privacy_mode').eq('id', userRes.user.id).single(),
+  ]);
+
+  const bookmakers = (bkRes.data ?? []) as Bookmaker[];
+  const bkNameMap = new Map(bookmakers.map((b) => [b.id, b.name]));
+
+  const bets: Bet[] = (betsRes.data ?? []).map((row: Record<string, unknown>) => ({
+    ...(row as unknown as Bet),
+    bookmaker_name: bkNameMap.get(String(row.bookmaker_id)) ?? 'Casa',
+    legs: ((row.bet_legs as Bet['legs']) ?? []),
+    groups: ((row.bet_groups as Bet['groups']) ?? []),
+  }));
+
+  const transactions: WalletTransaction[] = (txRes.data ?? []).map(
+    (tx: Record<string, unknown>) => ({
+      ...(tx as unknown as WalletTransaction),
+      bookmaker_name: bkNameMap.get(String(tx.bookmaker_id)) ?? 'Casa',
+    })
+  );
+
+  return {
+    bookmakers,
+    bets,
+    transactions,
+    privacyMode: Boolean(profRes.data?.privacy_mode),
+  };
+}
+
+export async function placeBetRemote(bet: Bet): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.rpc('place_bet', {
+    p_bookmaker_id: bet.bookmaker_id,
+    p_status: bet.status,
+    p_is_freebet: bet.is_freebet,
+    p_stake: bet.stake,
+    p_total_odds: bet.total_odds,
+    p_potential_payout: bet.potential_payout,
+    p_actual_payout: bet.actual_payout,
+    p_legs: bet.legs,
+  });
+}
+
+export async function cashoutBetRemote(betId: string, amount: number): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.rpc('cashout_bet', { p_bet_id: betId, p_amount: amount });
+}
+
+export async function settleBetWonRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.rpc('settle_bet_won', { p_bet_id: betId });
+}
+
+export async function moveMoneyRemote(
+  bookmakerId: string,
+  type: 'deposit' | 'withdrawal',
+  amount: number
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return;
+  await supabase.from('wallet_transactions').insert({
+    user_id: userRes.user.id,
+    bookmaker_id: bookmakerId,
+    type,
+    amount,
+  });
+}

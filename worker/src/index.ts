@@ -33,6 +33,50 @@ const PushSubscribeSchema = z.object({
   }),
 });
 
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function rateLimit(maxRequests = 30, windowMs = 60_000): express.RequestHandler {
+  return (req, res, next) => {
+    const key = req.ip || 'global';
+    const now = Date.now();
+    const bucket = rateBuckets.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (bucket.count >= maxRequests) {
+      res.status(429).json({ error: 'Demasiadas solicitudes, intenta en un minuto' });
+      return;
+    }
+    bucket.count += 1;
+    next();
+  };
+}
+
+async function requireAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  if (!supabaseAdmin) {
+    next();
+    return;
+  }
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token) {
+    res.status(401).json({ error: 'Token de sesión requerido' });
+    return;
+  }
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) {
+    res.status(401).json({ error: 'Sesión inválida' });
+    return;
+  }
+  next();
+}
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
@@ -44,7 +88,7 @@ app.get('/health', (_req, res) => {
   });
 });
 
-app.post('/api/scan', async (req, res) => {
+app.post('/api/scan', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   const reqStart = Date.now();
   try {
     const ticket = await scanTicketImages(req.body);
@@ -72,7 +116,7 @@ app.post('/api/scan', async (req, res) => {
   }
 });
 
-app.post('/api/push/subscribe', async (req, res) => {
+app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   try {
     const parsed = PushSubscribeSchema.parse(req.body);
     if (!supabaseAdmin) {

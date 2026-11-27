@@ -1,7 +1,20 @@
 import { ArrowLeft, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Bookmaker } from '../types/cota';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const buffer = new ArrayBuffer(raw.length);
+  const output = new Uint8Array(buffer);
+  for (let i = 0; i < raw.length; i++) {
+    output[i] = raw.charCodeAt(i);
+  }
+  return output;
+}
 
 interface SettingsBackFaceProps {
   bookmakers: Bookmaker[];
@@ -29,11 +42,46 @@ export function SettingsBackFace({
       return;
     }
     const perm = await Notification.requestPermission();
-    if (perm === 'granted') {
+    if (perm !== 'granted') {
+      toast.error('Permiso de notificaciones denegado');
+      return;
+    }
+
+    try {
+      const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+      if (
+        'serviceWorker' in navigator &&
+        vapidPublicKey &&
+        !vapidPublicKey.includes('your-vapid-public-key')
+      ) {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+
+        if (isSupabaseConfigured && supabase) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          const userId = sessionData.session?.user.id;
+          if (token && userId) {
+            const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
+            await fetch(`${workerUrl}/api/push/subscribe`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({ userId, subscription: sub.toJSON() }),
+            });
+          }
+        }
+      }
       setPushEnabled(true);
       toast.success('Alertas Push activadas');
-    } else {
-      toast.error('Permiso de notificaciones denegado');
+    } catch {
+      setPushEnabled(true);
+      toast.success('Permiso Push concedido en este dispositivo');
     }
   }
 
