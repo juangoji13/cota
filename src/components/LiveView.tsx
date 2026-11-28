@@ -180,11 +180,11 @@ export function LiveView({
             </div>
 
             {activeBets.length === 0 ? (
-              <div className="py-10 text-sm text-[#666666]">
+              <div className="py-10 text-sm text-[var(--cota-muted)]">
                 No tienes tickets activos en {selectedBookmaker}.
               </div>
             ) : (
-              <div className="divide-y divide-[#EAEAEA]">
+              <div className="divide-y divide-[var(--cota-border)]">
                 {activeBets.map((bet) => {
                   const isFlying = flyingBetId === bet.id;
                   const isRecoiling = recoilingBetId === bet.id;
@@ -220,8 +220,8 @@ export function LiveView({
                         className="w-full text-left flex items-center justify-between gap-2 group"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 text-xs text-[#666666]">
-                            <span className="font-semibold text-[#111111]">
+                          <div className="flex items-center gap-2 text-xs text-[var(--cota-muted)]">
+                            <span className="font-semibold text-[var(--cota-ink)]">
                               {bet.bookmaker_name}
                             </span>
                             <span>·</span>
@@ -242,16 +242,16 @@ export function LiveView({
                             <p className="text-base font-semibold tabular-nums">
                               Cuota {formatOdds(bet.total_odds)}
                             </p>
-                            <p className="text-xs text-[#666666] tabular-nums">
+                            <p className="text-xs text-[var(--cota-muted)] tabular-nums">
                               {formatAmount(bet.stake, privacyMode)} →{' '}
-                              <span className="font-semibold text-[#111111]">
+                              <span className="font-semibold text-[var(--cota-ink)]">
                                 {formatAmount(bet.potential_payout, privacyMode)}
                               </span>
                             </p>
                           </div>
                         </div>
 
-                        <span className="p-1 text-[#888888] group-hover:text-[#111111] shrink-0">
+                        <span className="p-1 text-[var(--cota-subtle)] group-hover:text-[var(--cota-ink)] shrink-0">
                           {isCollapsed ? (
                             <ChevronDown className="w-4 h-4" />
                           ) : (
@@ -262,13 +262,13 @@ export function LiveView({
 
                       {/* Progress bar */}
                       <div className="flex items-center gap-2">
-                        <div className="flex-1 h-1 bg-[#F5F5F5] rounded-full overflow-hidden">
+                        <div className="flex-1 h-1 bg-[var(--cota-surface)] rounded-full overflow-hidden">
                           <div
                             className="h-full bg-[#10B981] transition-all duration-300"
                             style={{ width: `${progressPct}%` }}
                           />
                         </div>
-                        <span className="text-[11px] text-[#666666] tabular-nums">
+                        <span className="text-[11px] text-[var(--cota-muted)] tabular-nums">
                           {wonLegsCount}/{bet.legs.length}
                           {pendingLegsCount > 0 ? ` · ${pendingLegsCount} por iniciar` : ''}
                         </span>
@@ -276,7 +276,7 @@ export function LiveView({
 
                       {!isCollapsed && (
                         <>
-                          <ul className="divide-y divide-[#EAEAEA] border-t border-[#EAEAEA] perspective-1200">
+                          <ul className="divide-y divide-[var(--cota-border)] border-t border-[var(--cota-border)] perspective-1200">
                             {bet.legs.map((leg) => {
                               const isWon = leg.status === 'won';
                               const isLive = leg.status === 'live';
@@ -389,7 +389,7 @@ export function LiveView({
                                   </button>
 
                                   {isSelected && !isWon && !isVoid && !isLost && (
-                                    <div className="mt-2 pt-2 border-t border-[#F5F5F5] flex items-center gap-4 text-xs">
+                                    <div className="mt-2 pt-2 border-t border-[var(--cota-surface)] flex items-center gap-4 text-xs">
                                       <button
                                         type="button"
                                         onClick={() => handleLegWonClick(bet.id, leg.id)}
@@ -413,7 +413,7 @@ export function LiveView({
                                           setSelectedLegId(null);
                                           onVoidLeg(bet.id, leg.id);
                                         }}
-                                        className="text-[#888888] hover:text-[#111111]"
+                                        className="text-[var(--cota-subtle)] hover:text-[var(--cota-ink)]"
                                       >
                                         Marcar nula
                                       </button>
@@ -431,20 +431,20 @@ export function LiveView({
                                 value={cashoutInput}
                                 onChange={(e) => setCashoutInput(e.target.value)}
                                 aria-label="Monto Cash Out"
-                                className="w-32 border-b border-[#111111] py-1 text-sm tabular-nums outline-none"
+                                className="w-32 border-b border-[var(--cota-ink)] py-1 text-sm tabular-nums outline-none"
                               />
                               <button
                                 type="button"
                                 disabled={isProcessing}
                                 onClick={() => handleConfirmCashOut(bet)}
-                                className="text-xs font-medium text-[#111111] underline underline-offset-4"
+                                className="text-xs font-medium text-[var(--cota-ink)] underline underline-offset-4"
                               >
                                 Confirmar
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setCashoutPromptId(null)}
-                                className="text-xs text-[#888888]"
+                                className="text-xs text-[var(--cota-subtle)]"
                               >
                                 Cancelar
                               </button>
@@ -452,13 +452,13 @@ export function LiveView({
                           )}
 
                           {/* Clean editorial action footer */}
-                          <div className="pt-2 border-t border-[#EAEAEA] flex items-center justify-between">
+                          <div className="pt-2 border-t border-[var(--cota-border)] flex items-center justify-between">
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={isProcessing}
                                 onClick={() => openCashOutPrompt(bet)}
-                                className="px-3.5 py-1.5 text-xs font-medium border border-[#EAEAEA] rounded-full text-[#111111] hover:border-[#111111] transition-colors disabled:opacity-40"
+                                className="px-3.5 py-1.5 text-xs font-medium border border-[var(--cota-border)] rounded-full text-[var(--cota-ink)] hover:border-[var(--cota-ink)] transition-colors disabled:opacity-40"
                               >
                                 Cash Out
                               </button>
@@ -466,7 +466,7 @@ export function LiveView({
                                 type="button"
                                 onClick={() => handleShare(bet)}
                                 aria-label="Compartir ticket"
-                                className="p-1.5 text-[#666666] hover:text-[#111111] transition-colors"
+                                className="p-1.5 text-[var(--cota-muted)] hover:text-[var(--cota-ink)] transition-colors"
                               >
                                 <Share2 className="w-4 h-4" />
                               </button>
@@ -477,18 +477,18 @@ export function LiveView({
                                 type="button"
                                 aria-label="Más opciones del ticket"
                                 onClick={() => setMenuBetId((cur) => (cur === bet.id ? null : bet.id))}
-                                className="p-1.5 text-[#666666] hover:text-[#111111] transition-colors"
+                                className="p-1.5 text-[var(--cota-muted)] hover:text-[var(--cota-ink)] transition-colors"
                               >
                                 <MoreHorizontal className="w-4 h-4" />
                               </button>
 
                               {menuOpen && (
-                                <div className="absolute right-0 bottom-8 z-20 bg-white border border-[#EAEAEA] rounded-xl shadow-md py-1.5 min-w-[148px] text-xs">
+                                <div className="absolute right-0 bottom-8 z-20 bg-[var(--cota-bg)] border border-[var(--cota-border)] rounded-xl shadow-md py-1.5 min-w-[148px] text-xs">
                                   <button
                                     type="button"
                                     disabled={isProcessing}
                                     onClick={() => handleWinClick(bet)}
-                                    className="w-full text-left px-3.5 py-2 font-medium text-[#10B981] hover:bg-[#F5F5F5]"
+                                    className="w-full text-left px-3.5 py-2 font-medium text-[#10B981] hover:bg-[var(--cota-surface)]"
                                   >
                                     Cerrar ganado
                                   </button>
@@ -499,7 +499,7 @@ export function LiveView({
                                       setMenuBetId(null);
                                       onLoseParlay(bet.id);
                                     }}
-                                    className="w-full text-left px-3.5 py-2 font-medium text-[#EF4444] hover:bg-[#F5F5F5]"
+                                    className="w-full text-left px-3.5 py-2 font-medium text-[#EF4444] hover:bg-[var(--cota-surface)]"
                                   >
                                     Cerrar perdido
                                   </button>
@@ -509,7 +509,7 @@ export function LiveView({
                                       setMenuBetId(null);
                                       onEditBet(bet);
                                     }}
-                                    className="w-full text-left px-3.5 py-2 text-[#111111] hover:bg-[#F5F5F5]"
+                                    className="w-full text-left px-3.5 py-2 text-[var(--cota-ink)] hover:bg-[var(--cota-surface)]"
                                   >
                                     Editar ticket
                                   </button>

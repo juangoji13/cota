@@ -45,39 +45,39 @@ export function MoveMoneyDrawer({
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
-        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl max-w-md mx-auto">
-          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[#EAEAEA]" />
-          <div className="flex items-center justify-between px-5 py-4 border-b border-[#EAEAEA]">
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] rounded-t-3xl max-w-md mx-auto">
+          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--cota-border)]" />
+          <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--cota-border)]">
             <Drawer.Title className="text-base font-semibold">Mover dinero</Drawer.Title>
             <button type="button" onClick={() => onOpenChange(false)} aria-label="Cerrar">
-              <X className="w-5 h-5 text-[#666666]" />
+              <X className="w-5 h-5 text-[var(--cota-muted)]" />
             </button>
           </div>
 
           <form onSubmit={handleSubmit} className="px-5 py-5 space-y-5">
-            <div className="flex gap-6 border-b border-[#EAEAEA] pb-3 text-sm">
+            <div className="flex gap-6 border-b border-[var(--cota-border)] pb-3 text-sm">
               <button
                 type="button"
                 onClick={() => setType('deposit')}
-                className={type === 'deposit' ? 'font-semibold text-[#111111]' : 'text-[#888888]'}
+                className={type === 'deposit' ? 'font-semibold text-[var(--cota-ink)]' : 'text-[var(--cota-subtle)]'}
               >
                 Depósito
               </button>
               <button
                 type="button"
                 onClick={() => setType('withdrawal')}
-                className={type === 'withdrawal' ? 'font-semibold text-[#111111]' : 'text-[#888888]'}
+                className={type === 'withdrawal' ? 'font-semibold text-[var(--cota-ink)]' : 'text-[var(--cota-subtle)]'}
               >
                 Retiro
               </button>
             </div>
 
             <div>
-              <label className="block text-xs text-[#666666] mb-1">Casa</label>
+              <label className="block text-xs text-[var(--cota-muted)] mb-1">Casa</label>
               <select
                 value={bookmakerId}
                 onChange={(e) => setBookmakerId(e.target.value)}
-                className="w-full border-b border-[#EAEAEA] py-2 text-sm bg-transparent outline-none"
+                className="w-full border-b border-[var(--cota-border)] py-2 text-sm bg-transparent outline-none"
               >
                 {bookmakers.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -88,12 +88,12 @@ export function MoveMoneyDrawer({
             </div>
 
             <div>
-              <label className="block text-xs text-[#666666] mb-1">Monto</label>
+              <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto</label>
               <input
                 type="number"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full border-b border-[#EAEAEA] py-2 text-lg font-semibold tabular-nums outline-none"
+                className="w-full border-b border-[var(--cota-border)] py-2 text-lg font-semibold tabular-nums outline-none"
               />
             </div>
 

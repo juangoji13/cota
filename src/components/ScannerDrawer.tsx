@@ -151,9 +151,9 @@ export function ScannerDrawer({
     <Drawer.Root open={open} onOpenChange={handleDrawerOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
-        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl max-h-[88dvh] flex flex-col max-w-md mx-auto">
-          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[#EAEAEA]" />
-          <div className="flex items-center justify-between px-5 py-4 border-b border-[#EAEAEA]">
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] rounded-t-3xl max-h-[88dvh] flex flex-col max-w-md mx-auto">
+          <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--cota-border)]" />
+          <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--cota-border)]">
             <Drawer.Title className="text-base font-semibold">
               {draft ? 'Revisar y guardar' : 'Subir capturas'}
             </Drawer.Title>
@@ -161,7 +161,7 @@ export function ScannerDrawer({
               type="button"
               onClick={() => onOpenChange(false)}
               aria-label="Cerrar"
-              className="p-1 text-[#666666]"
+              className="p-1 text-[var(--cota-muted)]"
             >
               <X className="w-5 h-5" />
             </button>
@@ -169,12 +169,12 @@ export function ScannerDrawer({
 
           <div className="overflow-y-auto px-5 py-5 space-y-5">
             {!draft ? (
-              <label className="flex flex-col items-center justify-center border border-dashed border-[#EAEAEA] rounded-2xl py-12 px-6 cursor-pointer hover:border-[#111111] transition-colors">
-                <Upload className="w-6 h-6 text-[#111111]" />
+              <label className="flex flex-col items-center justify-center border border-dashed border-[var(--cota-border)] rounded-2xl py-12 px-6 cursor-pointer hover:border-[var(--cota-ink)] transition-colors">
+                <Upload className="w-6 h-6 text-[var(--cota-ink)]" />
                 <span className="mt-3 text-sm font-medium">
                   {scanning ? 'Analizando capturas...' : 'Selecciona 1 a 3 capturas'}
                 </span>
-                <span className="mt-1 text-xs text-[#666666]">
+                <span className="mt-1 text-xs text-[var(--cota-muted)]">
                   BetPlay, RushBet o Betano
                 </span>
                 <input
@@ -188,7 +188,7 @@ export function ScannerDrawer({
             ) : (
               <>
                 {isDuplicate && (
-                  <div className="flex items-center gap-2.5 text-xs text-[#EF4444] border-b border-[#EAEAEA] pb-3">
+                  <div className="flex items-center gap-2.5 text-xs text-[#EF4444] border-b border-[var(--cota-border)] pb-3">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>Posible ticket duplicado detectado en tu historial.</span>
                   </div>
@@ -201,7 +201,7 @@ export function ScannerDrawer({
                         key={i}
                         src={src}
                         alt={`Captura ${i + 1}`}
-                        className="h-16 w-12 object-cover rounded border border-[#EAEAEA]"
+                        className="h-16 w-12 object-cover rounded border border-[var(--cota-border)]"
                       />
                     ))}
                   </div>
@@ -209,7 +209,7 @@ export function ScannerDrawer({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs text-[#666666] mb-1">Casa</label>
+                    <label className="block text-xs text-[var(--cota-muted)] mb-1">Casa</label>
                     <select
                       value={draft.bookmaker}
                       onChange={(e) =>
@@ -218,7 +218,7 @@ export function ScannerDrawer({
                           bookmaker: e.target.value as ScannedTicket['bookmaker'],
                         })
                       }
-                      className="w-full border-b border-[#EAEAEA] py-2 text-sm bg-transparent outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm bg-transparent outline-none"
                     >
                       <option value="BetPlay">BetPlay</option>
                       <option value="RushBet">RushBet</option>
@@ -226,7 +226,7 @@ export function ScannerDrawer({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs text-[#666666] mb-1">Estado</label>
+                    <label className="block text-xs text-[var(--cota-muted)] mb-1">Estado</label>
                     <select
                       value={draft.status}
                       onChange={(e) =>
@@ -235,7 +235,7 @@ export function ScannerDrawer({
                           status: e.target.value as ScannedTicket['status'],
                         })
                       }
-                      className="w-full border-b border-[#EAEAEA] py-2 text-sm bg-transparent outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm bg-transparent outline-none"
                     >
                       <option value="pending">Pendiente</option>
                       <option value="live">En juego</option>
@@ -248,16 +248,16 @@ export function ScannerDrawer({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs text-[#666666] mb-1">Monto jugado</label>
+                    <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto jugado</label>
                     <input
                       type="number"
                       value={draft.stake}
                       onChange={(e) => setDraft({ ...draft, stake: Number(e.target.value) || 0 })}
-                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-[#666666] mb-1">Cuota total</label>
+                    <label className="block text-xs text-[var(--cota-muted)] mb-1">Cuota total</label>
                     <input
                       type="number"
                       step="0.01"
@@ -265,14 +265,14 @@ export function ScannerDrawer({
                       onChange={(e) =>
                         setDraft({ ...draft, total_odds: Math.max(1, Number(e.target.value) || 1) })
                       }
-                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
                     />
                   </div>
                 </div>
 
                 {draft.status === 'cashout' && (
                   <div>
-                    <label className="block text-xs text-[#666666] mb-1">
+                    <label className="block text-xs text-[var(--cota-muted)] mb-1">
                       Monto recibido (Cash Out)
                     </label>
                     <input
@@ -281,12 +281,12 @@ export function ScannerDrawer({
                       onChange={(e) =>
                         setDraft({ ...draft, actual_payout: Math.max(0, Number(e.target.value) || 0) })
                       }
-                      className="w-full border-b border-[#EAEAEA] py-2 text-sm tabular-nums outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
                     />
                   </div>
                 )}
 
-                <label className="flex items-center justify-between py-2 border-b border-[#EAEAEA] text-sm">
+                <label className="flex items-center justify-between py-2 border-b border-[var(--cota-border)] text-sm">
                   <span>Apuesta gratis (Freebet)</span>
                   <input
                     type="checkbox"
@@ -296,11 +296,11 @@ export function ScannerDrawer({
                   />
                 </label>
 
-                <div className="divide-y divide-[#EAEAEA]">
+                <div className="divide-y divide-[var(--cota-border)]">
                   {draft.legs.map((leg, idx) => (
                     <div key={idx} className="py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs text-[#666666] truncate">
+                        <p className="text-xs text-[var(--cota-muted)] truncate">
                           {leg.league} · {leg.match_name}
                         </p>
                         <p className="text-sm font-medium truncate">
@@ -316,7 +316,7 @@ export function ScannerDrawer({
                 </div>
 
                 <div className="flex items-center justify-between pt-2 text-sm">
-                  <span className="text-[#666666]">Retorno estimado</span>
+                  <span className="text-[var(--cota-muted)]">Retorno estimado</span>
                   <span className="font-semibold tabular-nums">
                     {formatAmount(
                       calculatePotentialPayout(draft.stake, draft.total_odds, draft.is_freebet)
