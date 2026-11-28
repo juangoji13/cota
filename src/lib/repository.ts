@@ -206,3 +206,15 @@ export async function updatePrivacyRemote(privacyMode: boolean): Promise<void> {
   if (!userRes.user) return;
   await supabase.from('profiles').update({ privacy_mode: privacyMode }).eq('id', userRes.user.id);
 }
+
+export async function triggerLiveWorkerCycleRemote(): Promise<void> {
+  const workerUrl = import.meta.env.VITE_WORKER_URL as string | undefined;
+  if (!workerUrl || !isSupabaseConfigured || !supabase) return;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) return;
+  await fetch(`${workerUrl}/api/live/trigger`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}

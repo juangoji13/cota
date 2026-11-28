@@ -40,7 +40,7 @@ export function WalletView({
   });
 
   return (
-    <section className="space-y-8">
+    <section className="pt-4 space-y-8">
       <div
         {...bindBalanceGestures()}
         onDoubleClick={onTogglePrivacy}
