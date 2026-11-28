@@ -193,6 +193,8 @@ async function executeWorkerCycle() {
         current_value: upd.currentValue,
         status: upd.newStatus,
         ...(upd.matchExternalId ? { match_external_id: upd.matchExternalId } : {}),
+        ...(upd.matchClock ? { match_clock: upd.matchClock } : {}),
+        ...(upd.matchScore ? { match_score: upd.matchScore } : {}),
         ...(upd.newStatus === 'won' || upd.newStatus === 'lost'
           ? { notified_at: new Date().toISOString() }
           : {}),

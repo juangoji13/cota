@@ -6,8 +6,19 @@
     --cota-surface: #F5F5F5;
     --cota-border: #EAEAEA;
     --cota-ink: #111111;
+    --cota-muted: #666666;
+    --cota-subtle: #888888;
     --cota-won: #10B981;
     --cota-lost: #EF4444;
+  }
+
+  .dark {
+    --cota-bg: #0B0B0C;
+    --cota-surface: #161618;
+    --cota-border: #26262A;
+    --cota-ink: #F5F5F5;
+    --cota-muted: #A1A1AA;
+    --cota-subtle: #71717A;
   }
 
   html,
@@ -23,7 +34,7 @@
   a:focus-visible,
   input:focus-visible,
   select:focus-visible {
-    outline: 2px solid #111111;
+    outline: 2px solid var(--cota-ink);
     outline-offset: 2px;
   }
 

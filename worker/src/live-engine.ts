@@ -8,13 +8,17 @@ export const NbaEspnSummarySchema = z.object({
         status: z.object({
           type: z.object({
             state: z.enum(['pre', 'in', 'post']),
+            shortDetail: z.string().optional(),
           }),
         }),
         competitors: z.array(
           z.object({
             homeAway: z.enum(['home', 'away']),
             score: z.string().default('0'),
-            team: z.object({ displayName: z.string() }),
+            team: z.object({
+              displayName: z.string(),
+              abbreviation: z.string().optional(),
+            }),
           })
         ),
       })
@@ -55,13 +59,17 @@ export const FootballSummarySchema = z.object({
         status: z.object({
           type: z.object({
             state: z.enum(['pre', 'in', 'post']),
+            shortDetail: z.string().optional(),
           }),
         }),
         competitors: z.array(
           z.object({
             homeAway: z.enum(['home', 'away']),
             score: z.string().default('0'),
-            team: z.object({ displayName: z.string() }),
+            team: z.object({
+              displayName: z.string(),
+              abbreviation: z.string().optional(),
+            }),
           })
         ),
       })
@@ -400,6 +408,17 @@ export function evaluateLegStatus(
   return 'live';
 }
 
+function formatMatchScore(
+  competitors: Array<{ homeAway: 'home' | 'away'; score: string; team: { displayName: string; abbreviation?: string } }>
+): string | undefined {
+  const home = competitors.find((c) => c.homeAway === 'home');
+  const away = competitors.find((c) => c.homeAway === 'away');
+  if (!home || !away) return undefined;
+  const hLabel = home.team.abbreviation || home.team.displayName.slice(0, 3).toUpperCase();
+  const aLabel = away.team.abbreviation || away.team.displayName.slice(0, 3).toUpperCase();
+  return `${aLabel} ${away.score} - ${hLabel} ${home.score}`;
+}
+
 export async function runLiveCycle(
   activeLegs: LiveLegInput[],
   fetchFn: typeof fetch = fetch
@@ -409,6 +428,8 @@ export async function runLiveCycle(
     matchExternalId?: string;
     currentValue: number;
     newStatus: LiveLegInput['status'];
+    matchClock?: string;
+    matchScore?: string;
   }>
 > {
   // Sleep mode: 0 external requests when no active legs
@@ -421,6 +442,8 @@ export async function runLiveCycle(
     matchExternalId?: string;
     currentValue: number;
     newStatus: LiveLegInput['status'];
+    matchClock?: string;
+    matchScore?: string;
   }> = [];
 
   for (const leg of activeLegs) {
@@ -439,6 +462,9 @@ export async function runLiveCycle(
           return res.json();
         });
         const parsed = NbaEspnSummarySchema.parse(raw);
+        const comp = parsed.header.competitions[0];
+        const matchClock = comp?.status.type.shortDetail;
+        const matchScore = comp ? formatMatchScore(comp.competitors) : undefined;
         const { currentValue, isStarted, isFinal, found } = extractNbaStat(
           parsed,
           leg.player_name,
@@ -451,6 +477,8 @@ export async function runLiveCycle(
           matchExternalId: !leg.match_external_id ? matchId : undefined,
           currentValue,
           newStatus,
+          matchClock,
+          matchScore,
         });
       } else {
         const slug = FOOTBALL_LEAGUE_SLUGS[leg.league] ?? 'eng.1';
@@ -461,6 +489,9 @@ export async function runLiveCycle(
           return res.json();
         });
         const parsed = FootballSummarySchema.parse(raw);
+        const comp = parsed.header.competitions[0];
+        const matchClock = comp?.status.type.shortDetail;
+        const matchScore = comp ? formatMatchScore(comp.competitors) : undefined;
         const { currentValue, isStarted, isFinal } = extractFootballStat(parsed, leg.market_type);
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
         updates.push({
@@ -468,6 +499,8 @@ export async function runLiveCycle(
           matchExternalId: !leg.match_external_id ? matchId : undefined,
           currentValue,
           newStatus,
+          matchClock,
+          matchScore,
         });
       }
     } catch (err) {
