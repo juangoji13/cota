@@ -6,6 +6,13 @@ describe('Quality Gate 4: Anti-Slop & Editorial UI Audit', () => {
   it('renders all 4 views with 0 currency text, 0 technical jargon (ROI/Yield), 0 emojis, and 0 filter pills', async () => {
     const { container } = render(<App />);
 
+    // Pass AuthPage gate in local mode
+    const localBtn = screen.queryByRole('button', { name: 'Entrar en modo local' });
+    if (localBtn) {
+      fireEvent.click(localBtn);
+    }
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'BetPlay' })).toBeTruthy());
+
     const forbiddenText = /\b(COP|USD|ROI|Yield)\b|Actualizado hace|\$/i;
     const emojiRegex = /[\u{1F300}-\u{1FAFF}]/u;
 

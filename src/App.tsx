@@ -35,11 +35,19 @@ import { SharedBetPage } from './pages/SharedBetPage';
 import type { Bet, Bookmaker, WalletTransaction } from './types/cota';
 
 const TAB_ORDER: TabKey[] = ['live', 'history', 'wallet', 'profile'];
+const LOCAL_SESSION_KEY = 'cota:local-session:v1';
 
 export function App() {
   const prefersReduced = useReducedMotion();
   const [pathname, setPathname] = useState(() => window.location.pathname);
-  const [authenticated, setAuthenticated] = useState(!isSupabaseConfigured);
+  const [authenticated, setAuthenticated] = useState(() => {
+    if (isSupabaseConfigured) return false;
+    try {
+      return window.localStorage.getItem(LOCAL_SESSION_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const initial = useMemo(() => loadLocalAppState(), []);
   const [activeTab, setActiveTab] = useState<TabKey>('live');
@@ -324,7 +332,18 @@ export function App() {
     return (
       <>
         <Toaster position="top-center" />
-        <AuthPage onAuthenticated={() => setAuthenticated(true)} />
+        <AuthPage
+          onAuthenticated={() => {
+            if (!isSupabaseConfigured) {
+              try {
+                window.localStorage.setItem(LOCAL_SESSION_KEY, '1');
+              } catch {
+                // Ignore
+              }
+            }
+            setAuthenticated(true);
+          }}
+        />
       </>
     );
   }
@@ -438,6 +457,11 @@ export function App() {
             }
             onSignOut={async () => {
               if (supabase) await supabase.auth.signOut();
+              try {
+                window.localStorage.removeItem(LOCAL_SESSION_KEY);
+              } catch {
+                // Ignore
+              }
               setIsSettingsFlipped(false);
               setAuthenticated(false);
             }}
