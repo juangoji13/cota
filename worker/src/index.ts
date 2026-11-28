@@ -116,6 +116,17 @@ app.post('/api/scan', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/live/sync', rateLimit(30, 60_000), async (req, res) => {
+  try {
+    const legs = z.array(z.any()).parse(req.body?.legs ?? []) as LiveLegInput[];
+    const updates = await runLiveCycle(legs);
+    res.json({ updates });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Error consultando marcadores';
+    res.status(400).json({ error: message });
+  }
+});
+
 app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   try {
     const parsed = PushSubscribeSchema.parse(req.body);
@@ -151,9 +162,8 @@ async function executeWorkerCycle() {
 
   const { data: activeLegs, error } = await supabaseAdmin
     .from('bet_legs')
-    .select('id, bet_id, sport, league, match_external_id, player_name, market_type, operator, target_value, current_value, status')
-    .in('status', ['pending', 'live'])
-    .not('match_external_id', 'is', null);
+    .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status')
+    .in('status', ['pending', 'live']);
 
   if (error || !activeLegs || activeLegs.length === 0) {
     await runLiveCycle([]);
@@ -172,6 +182,7 @@ async function executeWorkerCycle() {
       .update({
         current_value: upd.currentValue,
         status: upd.newStatus,
+        ...(upd.matchExternalId ? { match_external_id: upd.matchExternalId } : {}),
         ...(upd.newStatus === 'won' || upd.newStatus === 'lost'
           ? { notified_at: new Date().toISOString() }
           : {}),
