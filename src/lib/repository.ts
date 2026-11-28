@@ -16,6 +16,14 @@ export interface AppDataState {
 }
 
 export function loadLocalAppState(): AppDataState {
+  if (isSupabaseConfigured) {
+    return {
+      bookmakers: [],
+      bets: [],
+      transactions: [],
+      privacyMode: false,
+    };
+  }
   try {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
     if (raw) {
@@ -67,7 +75,20 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
     supabase.from('profiles').select('privacy_mode').eq('id', userRes.user.id).single(),
   ]);
 
-  const bookmakers = (bkRes.data ?? []) as Bookmaker[];
+  let bookmakers = (bkRes.data ?? []) as Bookmaker[];
+  if (bookmakers.length === 0) {
+    await supabase.from('profiles').upsert({ id: userRes.user.id, display_name: 'Jugador' });
+    await supabase.from('bookmakers').insert([
+      { user_id: userRes.user.id, name: 'BetPlay', sort_order: 1 },
+      { user_id: userRes.user.id, name: 'RushBet', sort_order: 2 },
+      { user_id: userRes.user.id, name: 'Betano', sort_order: 3 },
+    ]);
+    const retryBk = await supabase
+      .from('bookmakers')
+      .select('*')
+      .order('sort_order', { ascending: true });
+    bookmakers = (retryBk.data ?? []) as Bookmaker[];
+  }
   const bkNameMap = new Map(bookmakers.map((b) => [b.id, b.name]));
 
   const bets: Bet[] = (betsRes.data ?? []).map((row: Record<string, unknown>) => ({
@@ -92,9 +113,9 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
   };
 }
 
-export async function placeBetRemote(bet: Bet): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
-  await supabase.rpc('place_bet', {
+export async function placeBetRemote(bet: Bet): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const { data, error } = await supabase.rpc('place_bet', {
     p_bookmaker_id: bet.bookmaker_id,
     p_status: bet.status,
     p_is_freebet: bet.is_freebet,
@@ -104,6 +125,8 @@ export async function placeBetRemote(bet: Bet): Promise<void> {
     p_actual_payout: bet.actual_payout,
     p_legs: bet.legs,
   });
+  if (error) throw new Error(error.message);
+  return typeof data === 'string' ? data : null;
 }
 
 export async function cashoutBetRemote(betId: string, amount: number): Promise<void> {
