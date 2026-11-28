@@ -17,10 +17,9 @@ const STATUS_FILTERS: Array<{ key: string; label: string }> = [
 export function HistoryView({ bets, privacyMode }: HistoryViewProps) {
   const [filter, setFilter] = useState('all');
 
-  const settled = bets.filter((b) => {
-    const isSettled = ['won', 'lost', 'cashout', 'void'].includes(b.status);
-    if (!isSettled) return false;
-    return filter === 'all' || b.status === filter;
+  const filtered = bets.filter((b) => {
+    if (filter === 'all') return true;
+    return b.status === filter;
   });
 
   return (
@@ -42,13 +41,17 @@ export function HistoryView({ bets, privacyMode }: HistoryViewProps) {
         ))}
       </div>
 
-      {settled.length === 0 ? (
-        <div className="py-12 text-sm text-[#666666]">Sin tickets cerrados en esta vista.</div>
+      {filtered.length === 0 ? (
+        <div className="py-12 text-sm text-[#666666]">Sin tickets en esta vista.</div>
       ) : (
         <ul className="divide-y divide-[#EAEAEA]">
-          {settled.map((bet) => {
+          {filtered.map((bet) => {
             const isWon = bet.status === 'won';
             const isLost = bet.status === 'lost';
+            const isLive = bet.status === 'live';
+            const isPending = bet.status === 'pending';
+            const displayAmount =
+              isLive || isPending ? bet.potential_payout : bet.actual_payout;
             return (
               <li key={bet.id} className="py-4 flex items-center justify-between gap-4">
                 <div className="min-w-0">
@@ -76,10 +79,24 @@ export function HistoryView({ bets, privacyMode }: HistoryViewProps) {
                   >
                     {isLost
                       ? `-${formatAmount(bet.is_freebet ? 0 : bet.stake, privacyMode)}`
-                      : formatAmount(bet.actual_payout, privacyMode)}
+                      : formatAmount(displayAmount, privacyMode)}
                   </p>
-                  <p className="text-xs text-[#666666]">
-                    {isWon ? 'Ganado' : isLost ? 'Perdido' : bet.status === 'cashout' ? 'Cash Out' : 'Nulo'}
+                  <p
+                    className={`text-xs ${
+                      isLive ? 'text-[#10B981] font-medium' : 'text-[#666666]'
+                    }`}
+                  >
+                    {isWon
+                      ? 'Ganado'
+                      : isLost
+                        ? 'Perdido'
+                        : bet.status === 'cashout'
+                          ? 'Cash Out'
+                          : bet.status === 'void'
+                            ? 'Nulo'
+                            : isLive
+                              ? 'En vivo'
+                              : 'Pendiente'}
                   </p>
                 </div>
               </li>

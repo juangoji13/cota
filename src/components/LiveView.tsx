@@ -14,10 +14,13 @@ interface LiveViewProps {
   onSelectBookmaker: (name: string) => void;
   privacyMode: boolean;
   onMarkLegWon: (betId: string, legId: string) => void;
+  onMarkLegLost: (betId: string, legId: string) => void;
   onVoidLeg: (betId: string, legId: string) => void;
   onCashOut: (betId: string, amount: number) => void;
   onWinParlay: (betId: string) => void;
+  onLoseParlay: (betId: string) => void;
   onEditBet: (bet: Bet) => void;
+  onShareBet?: (betId: string) => void;
 }
 
 export function LiveView({
@@ -27,10 +30,13 @@ export function LiveView({
   onSelectBookmaker,
   privacyMode,
   onMarkLegWon,
+  onMarkLegLost,
   onVoidLeg,
   onCashOut,
   onWinParlay,
+  onLoseParlay,
   onEditBet,
+  onShareBet,
 }: LiveViewProps) {
   const prefersReduced = useReducedMotion();
   const [flyingBetId, setFlyingBetId] = useState<string | null>(null);
@@ -123,6 +129,7 @@ export function LiveView({
   }
 
   function handleShare(bet: Bet) {
+    onShareBet?.(bet.id);
     const url = `${window.location.origin}/p/${bet.share_token}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     toast.success('Enlace compartido copiado');
@@ -130,8 +137,8 @@ export function LiveView({
 
   return (
     <section className="space-y-4">
-      {/* Plain typographic bookmaker filter — ZERO pills or filled chips */}
-      <div className="flex items-center justify-between border-b border-[#EAEAEA] pb-2.5 gap-3">
+      {/* Sticky plain typographic bookmaker filter — ZERO pills or filled chips */}
+      <div className="sticky top-0 z-10 bg-white flex items-center justify-between border-b border-[#EAEAEA] pb-2.5 pt-1 gap-3">
         <div className="flex items-center gap-4 overflow-x-auto">
           {bookmakerFilters.map((name) => {
             const active = selectedBookmaker === name;
@@ -408,6 +415,16 @@ export function LiveView({
                                         type="button"
                                         onClick={() => {
                                           setSelectedLegId(null);
+                                          onMarkLegLost(bet.id, leg.id);
+                                        }}
+                                        className="font-medium text-[#EF4444]"
+                                      >
+                                        Marcar perdida
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedLegId(null);
                                           onVoidLeg(bet.id, leg.id);
                                         }}
                                         className="text-[#888888] hover:text-[#111111]"
@@ -488,6 +505,17 @@ export function LiveView({
                                     className="w-full text-left px-3.5 py-2 font-medium text-[#10B981] hover:bg-[#F5F5F5]"
                                   >
                                     Cerrar ganado
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => {
+                                      setMenuBetId(null);
+                                      onLoseParlay(bet.id);
+                                    }}
+                                    className="w-full text-left px-3.5 py-2 font-medium text-[#EF4444] hover:bg-[#F5F5F5]"
+                                  >
+                                    Cerrar perdido
                                   </button>
                                   <button
                                     type="button"

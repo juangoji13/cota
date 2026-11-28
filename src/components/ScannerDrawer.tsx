@@ -10,6 +10,7 @@ import {
   detectDuplicateTicket,
   type ScannedTicket,
 } from '../lib/scanner-schema';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Bet, Bookmaker } from '../types/cota';
 
 interface ScannerDrawerProps {
@@ -42,16 +43,25 @@ export function ScannerDrawer({
       setPreviews(compressed.map((c) => c.previewUrl));
 
       const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isSupabaseConfigured && supabase) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session?.access_token) {
+          headers.Authorization = `Bearer ${sessionData.session.access_token}`;
+        }
+      }
+
       const res = await fetch(`${workerUrl}/api/scan`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
         }),
       });
 
       if (!res.ok) {
-        throw new Error('Escáner IA no disponible');
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || 'Escáner IA no disponible');
       }
 
       const data = (await res.json()) as ScannedTicket;
@@ -61,43 +71,14 @@ export function ScannerDrawer({
       };
       setDraft(cleanDraft);
       setIsDuplicate(detectDuplicateTicket(cleanDraft, existingBets));
-    } catch {
-      toast.info('Sin conexión con Gemini Worker; precargando borrador editable');
-      const fallbackDraft: ScannedTicket = {
-        bookmaker: 'BetPlay',
-        status: 'pending',
-        is_freebet: false,
-        stake: 50000,
-        total_odds: 3.12,
-        actual_payout: 0,
-        legs: [
-          {
-            sport: 'nba',
-            league: 'NBA',
-            match_name: 'Nuggets vs. Suns',
-            player_name: 'Nikola Jokic',
-            market_type: 'Rebotes',
-            operator: '>=',
-            target_value: 12,
-            leg_odds: 1.78,
-            status: 'pending',
-            is_bet_builder: false,
-          },
-          {
-            sport: 'football',
-            league: 'Serie A',
-            match_name: 'Inter vs. Milan',
-            market_type: 'Ambos anotan',
-            operator: '=',
-            target_value: 1,
-            leg_odds: 1.75,
-            status: 'pending',
-            is_bet_builder: false,
-          },
-        ],
-      };
-      setDraft(fallbackDraft);
-      setIsDuplicate(detectDuplicateTicket(fallbackDraft, existingBets));
+    } catch (err) {
+      setPreviews([]);
+      setDraft(null);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo conectar con el escáner IA. Usa "Anotar a mano".'
+      );
     } finally {
       setScanning(false);
     }

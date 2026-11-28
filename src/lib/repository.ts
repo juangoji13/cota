@@ -131,3 +131,55 @@ export async function moveMoneyRemote(
     amount,
   });
 }
+
+export async function shareBetRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('bets').update({ is_shared: true }).eq('id', betId);
+}
+
+export async function updateLegStatusRemote(
+  legId: string,
+  status: 'pending' | 'live' | 'won' | 'lost' | 'void',
+  currentValue?: number
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const patch: Record<string, unknown> = { status };
+  if (typeof currentValue === 'number') patch.current_value = currentValue;
+  if (status === 'void') patch.leg_odds = 1;
+  await supabase.from('bet_legs').update(patch).eq('id', legId);
+}
+
+export async function settleBetLostRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('bets')
+    .update({ status: 'lost', actual_payout: 0, settled_at: new Date().toISOString() })
+    .eq('id', betId);
+}
+
+export async function updateBetRemote(bet: Bet): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase
+    .from('bets')
+    .update({
+      stake: bet.stake,
+      total_odds: bet.total_odds,
+      potential_payout: bet.potential_payout,
+      status: bet.status,
+      actual_payout: bet.actual_payout,
+      settled_at: bet.settled_at ?? null,
+    })
+    .eq('id', bet.id);
+}
+
+export async function toggleBookmakerRemote(bookmakerId: string, isActive: boolean): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('bookmakers').update({ is_active: isActive }).eq('id', bookmakerId);
+}
+
+export async function updatePrivacyRemote(privacyMode: boolean): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return;
+  await supabase.from('profiles').update({ privacy_mode: privacyMode }).eq('id', userRes.user.id);
+}

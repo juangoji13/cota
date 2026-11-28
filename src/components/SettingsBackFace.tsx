@@ -1,5 +1,5 @@
 import { ArrowLeft, Copy } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { Bookmaker } from '../types/cota';
@@ -34,7 +34,21 @@ export function SettingsBackFace({
   onClose,
 }: SettingsBackFaceProps) {
   const [pushEnabled, setPushEnabled] = useState(false);
-  const [inviteCode] = useState('COTA-2026-INV1');
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase
+      .from('invite_codes')
+      .select('code')
+      .is('used_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.code) setInviteCode(data.code);
+      });
+  }, []);
 
   async function handleEnablePush() {
     if (!('Notification' in window)) {
@@ -152,18 +166,22 @@ export function SettingsBackFace({
           <section className="space-y-3">
             <h2 className="text-xs text-white/50">Códigos de invitación</h2>
             <div className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
-              <span className="font-mono text-xs">{inviteCode}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(inviteCode).catch(() => {});
-                  toast.success('Código copiado');
-                }}
-                className="inline-flex items-center gap-1.5 text-xs text-white/80"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copiar</span>
-              </button>
+              <span className="font-mono text-xs text-white/80">
+                {inviteCode ?? 'Sin códigos disponibles'}
+              </span>
+              {inviteCode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(inviteCode).catch(() => {});
+                    toast.success('Código copiado');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs text-white/80"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar</span>
+                </button>
+              )}
             </div>
           </section>
         </div>

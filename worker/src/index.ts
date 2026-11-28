@@ -161,6 +161,8 @@ async function executeWorkerCycle() {
   }
 
   const updates = await runLiveCycle(activeLegs as LiveLegInput[]);
+  const affectedBetIds = new Set<string>();
+
   for (const upd of updates) {
     const prev = (activeLegs as LiveLegInput[]).find((l) => l.id === upd.legId);
     if (!prev) continue;
@@ -177,6 +179,7 @@ async function executeWorkerCycle() {
       .eq('id', upd.legId);
 
     if (prev.status !== upd.newStatus && (upd.newStatus === 'won' || upd.newStatus === 'lost')) {
+      affectedBetIds.add(prev.bet_id);
       const { data: betRow } = await supabaseAdmin
         .from('bets')
         .select('user_id')
@@ -198,6 +201,63 @@ async function executeWorkerCycle() {
 
       for (const sub of subs ?? []) {
         const res = await sendWebPush(sub, payload);
+        if (res.gone) {
+          await supabaseAdmin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+        }
+      }
+    }
+  }
+
+  for (const betId of affectedBetIds) {
+    const { data: betRow } = await supabaseAdmin
+      .from('bets')
+      .select('id, user_id, bookmaker_id, status, potential_payout')
+      .eq('id', betId)
+      .single();
+    if (!betRow || !['pending', 'live'].includes(betRow.status)) continue;
+
+    const { data: allLegs } = await supabaseAdmin
+      .from('bet_legs')
+      .select('status')
+      .eq('bet_id', betId);
+    if (!allLegs || allLegs.length === 0) continue;
+
+    const hasLost = allLegs.some((l) => l.status === 'lost');
+    const allResolvedWin = allLegs.every((l) => l.status === 'won' || l.status === 'void');
+
+    if (hasLost) {
+      await supabaseAdmin
+        .from('bets')
+        .update({ status: 'lost', actual_payout: 0, settled_at: new Date().toISOString() })
+        .eq('id', betId);
+    } else if (allResolvedWin) {
+      await supabaseAdmin
+        .from('bets')
+        .update({
+          status: 'won',
+          actual_payout: betRow.potential_payout,
+          settled_at: new Date().toISOString(),
+        })
+        .eq('id', betId);
+
+      if (Number(betRow.potential_payout) > 0) {
+        await supabaseAdmin.from('wallet_transactions').insert({
+          user_id: betRow.user_id,
+          bookmaker_id: betRow.bookmaker_id,
+          bet_id: betId,
+          type: 'payout',
+          amount: betRow.potential_payout,
+        });
+      }
+
+      const { data: subs } = await supabaseAdmin
+        .from('push_subscriptions')
+        .select('endpoint, p256dh, auth')
+        .eq('user_id', betRow.user_id);
+
+      const wonPayload = formatHumanizedPushMessage({ event: 'bet_won' });
+      for (const sub of subs ?? []) {
+        const res = await sendWebPush(sub, wonPayload);
         if (res.gone) {
           await supabaseAdmin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
         }
