@@ -125,29 +125,37 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   }
 
   return (
-    <div className="min-h-dvh w-full overflow-x-hidden bg-white text-[#111111]">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-[var(--cota-bg)] text-[var(--cota-ink)]">
       <div className="min-h-dvh w-full max-w-md mx-auto flex flex-col justify-between px-5 py-10">
         <div className="pt-4">
           <CotaLogo />
           <h1 className="mt-8 text-2xl font-semibold tracking-tight">
             {mode === 'login' ? 'Entrar a tu cuenta' : 'Activar invitación'}
           </h1>
-          <p className="mt-2 text-sm text-[#666666]">
+          <p className="mt-2 text-sm text-[var(--cota-muted)]">
             Seguimiento en vivo de parlays y contabilidad exacta por casa.
           </p>
 
-          <div className="mt-8 flex gap-6 border-b border-[#EAEAEA] pb-3 text-sm">
+          <div className="mt-8 flex gap-6 border-b border-[var(--cota-border)] pb-3 text-sm">
             <button
               type="button"
               onClick={() => setMode('login')}
-              className={mode === 'login' ? 'font-semibold text-[#111111]' : 'text-[#888888]'}
+              className={
+                mode === 'login'
+                  ? 'font-semibold text-[var(--cota-ink)]'
+                  : 'text-[var(--cota-subtle)]'
+              }
             >
               Iniciar sesión
             </button>
             <button
               type="button"
               onClick={() => setMode('register')}
-              className={mode === 'register' ? 'font-semibold text-[#111111]' : 'text-[#888888]'}
+              className={
+                mode === 'register'
+                  ? 'font-semibold text-[var(--cota-ink)]'
+                  : 'text-[var(--cota-subtle)]'
+              }
             >
               Tengo invitación
             </button>
@@ -157,7 +165,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
             {mode === 'register' && (
               <>
                 <div>
-                  <label className="block text-xs text-[#666666] mb-1.5">
+                  <label className="block text-xs text-[var(--cota-muted)] mb-1.5">
                     Código de invitación
                   </label>
                   <input
@@ -166,25 +174,25 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
                     placeholder="COTA-2026-INIT1"
-                    className="w-full border-b border-[#EAEAEA] focus:border-[#111111] py-2.5 text-base outline-none bg-transparent rounded-none"
+                    className="w-full border-b border-[var(--cota-border)] focus:border-[var(--cota-ink)] py-2.5 text-base outline-none bg-transparent rounded-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#666666] mb-1.5">Nombre</label>
+                  <label className="block text-xs text-[var(--cota-muted)] mb-1.5">Nombre</label>
                   <input
                     type="text"
                     autoComplete="name"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Tu nombre"
-                    className="w-full border-b border-[#EAEAEA] focus:border-[#111111] py-2.5 text-base outline-none bg-transparent rounded-none"
+                    className="w-full border-b border-[var(--cota-border)] focus:border-[var(--cota-ink)] py-2.5 text-base outline-none bg-transparent rounded-none"
                   />
                 </div>
               </>
             )}
 
             <div>
-              <label className="block text-xs text-[#666666] mb-1.5">Correo</label>
+              <label className="block text-xs text-[var(--cota-muted)] mb-1.5">Correo</label>
               <input
                 type="email"
                 autoComplete="email"
@@ -192,12 +200,12 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="tu@correo.com"
-                className="w-full border-b border-[#EAEAEA] focus:border-[#111111] py-2.5 text-base outline-none bg-transparent rounded-none"
+                className="w-full border-b border-[var(--cota-border)] focus:border-[var(--cota-ink)] py-2.5 text-base outline-none bg-transparent rounded-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-[#666666] mb-1.5">Contraseña</label>
+              <label className="block text-xs text-[var(--cota-muted)] mb-1.5">Contraseña</label>
               <input
                 type="password"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -205,14 +213,14 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full border-b border-[#EAEAEA] focus:border-[#111111] py-2.5 text-base outline-none bg-transparent rounded-none"
+                className="w-full border-b border-[var(--cota-border)] focus:border-[var(--cota-ink)] py-2.5 text-base outline-none bg-transparent rounded-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-4 bg-[#111111] text-white py-3.5 text-sm font-medium rounded-full active:scale-[0.99] transition-transform disabled:opacity-50"
+              className="w-full mt-4 bg-[var(--cota-ink)] text-[var(--cota-bg)] py-3.5 text-sm font-medium rounded-full active:scale-[0.99] transition-transform disabled:opacity-50"
             >
               {loading
                 ? 'Verificando...'
@@ -226,7 +234,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
                 type="button"
                 disabled={loading}
                 onClick={handleFaceIdLogin}
-                className="w-full py-3.5 text-sm font-medium text-[#111111] border border-[#EAEAEA] rounded-full inline-flex items-center justify-center gap-2 hover:border-[#111111] transition-colors"
+                className="w-full py-3.5 text-sm font-medium text-[var(--cota-ink)] border border-[var(--cota-border)] rounded-full inline-flex items-center justify-center gap-2 hover:border-[var(--cota-ink)] transition-colors"
               >
                 <ScanFace className="w-4 h-4" />
                 <span>Entrar con Face ID</span>
@@ -236,11 +244,11 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
         </div>
 
         {import.meta.env.DEV && !isSupabaseConfigured && (
-          <div className="pt-8 border-t border-[#EAEAEA]">
+          <div className="pt-8 border-t border-[var(--cota-border)]">
             <button
               type="button"
               onClick={onAuthenticated}
-              className="w-full py-3 text-sm font-medium text-[#111111] border border-[#EAEAEA] rounded-full"
+              className="w-full py-3 text-sm font-medium text-[var(--cota-ink)] border border-[var(--cota-border)] rounded-full"
             >
               Entrar en modo local
             </button>
