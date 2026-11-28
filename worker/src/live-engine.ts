@@ -153,7 +153,7 @@ export function getLiveCacheSize(): number {
 export async function fetchWithCache<T>(
   key: string,
   fetcher: () => Promise<T>,
-  ttlMs = 35_000
+  ttlMs = 12_000
 ): Promise<T> {
   const now = Date.now();
   const existing = memoryCache.get(key) as LiveCacheEntry<T> | undefined;
