@@ -38,9 +38,9 @@ export const INITIAL_BETS: Bet[] = [
         market_type: 'Total de Puntos',
         operator: '>=',
         target_value: 222.5,
-        current_value: 37,
+        current_value: 0,
         leg_odds: 1.85,
-        status: 'live',
+        status: 'pending',
       },
       {
         id: 'leg-r2',
@@ -54,7 +54,7 @@ export const INITIAL_BETS: Bet[] = [
         target_value: 3,
         current_value: 0,
         leg_odds: 1.7,
-        status: 'live',
+        status: 'pending',
       },
       {
         id: 'leg-r3',
@@ -68,7 +68,7 @@ export const INITIAL_BETS: Bet[] = [
         target_value: 6,
         current_value: 0,
         leg_odds: 1.34,
-        status: 'live',
+        status: 'pending',
       },
       {
         id: 'leg-r4',
@@ -82,7 +82,7 @@ export const INITIAL_BETS: Bet[] = [
         target_value: 1,
         current_value: 0,
         leg_odds: 4.5,
-        status: 'live',
+        status: 'pending',
       },
       {
         id: 'leg-r5',

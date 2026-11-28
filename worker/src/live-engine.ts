@@ -1,30 +1,50 @@
 import { z } from 'zod';
 
-export const NbaPlayerStatsSchema = z.object({
-  name: z.string(),
-  statistics: z.object({
-    points: z.number().default(0),
-    reboundsTotal: z.number().default(0),
-    assists: z.number().default(0),
-    threePointersMade: z.number().default(0),
+export const NbaEspnSummarySchema = z.object({
+  header: z.object({
+    id: z.string(),
+    competitions: z.array(
+      z.object({
+        status: z.object({
+          type: z.object({
+            state: z.enum(['pre', 'in', 'post']),
+          }),
+        }),
+        competitors: z.array(
+          z.object({
+            homeAway: z.enum(['home', 'away']),
+            score: z.string().default('0'),
+            team: z.object({ displayName: z.string() }),
+          })
+        ),
+      })
+    ),
   }),
-});
-
-export const NbaBoxscoreSchema = z.object({
-  game: z.object({
-    gameId: z.string(),
-    gameStatus: z.number(), // 1=scheduled, 2=live, 3=final
-    homeTeam: z.object({
-      teamName: z.string(),
-      score: z.number().default(0),
-      players: z.array(NbaPlayerStatsSchema).default([]),
-    }),
-    awayTeam: z.object({
-      teamName: z.string(),
-      score: z.number().default(0),
-      players: z.array(NbaPlayerStatsSchema).default([]),
-    }),
-  }),
+  boxscore: z
+    .object({
+      players: z
+        .array(
+          z.object({
+            statistics: z
+              .array(
+                z.object({
+                  labels: z.array(z.string()).default([]),
+                  athletes: z
+                    .array(
+                      z.object({
+                        athlete: z.object({ displayName: z.string() }),
+                        stats: z.array(z.string()).default([]),
+                      })
+                    )
+                    .default([]),
+                })
+              )
+              .default([]),
+          })
+        )
+        .default([]),
+    })
+    .optional(),
 });
 
 export const FootballSummarySchema = z.object({
@@ -67,7 +87,19 @@ export const FootballSummarySchema = z.object({
     .optional(),
 });
 
-export type NbaBoxscore = z.infer<typeof NbaBoxscoreSchema>;
+export const EspnScoreboardSchema = z.object({
+  events: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        shortName: z.string().optional(),
+      })
+    )
+    .default([]),
+});
+
+export type NbaEspnSummary = z.infer<typeof NbaEspnSummarySchema>;
 export type FootballSummary = z.infer<typeof FootballSummarySchema>;
 
 export const FOOTBALL_LEAGUE_SLUGS: Record<string, string> = {
@@ -85,6 +117,7 @@ export interface LiveLegInput {
   sport: 'nba' | 'football';
   league: string;
   match_external_id?: string | null;
+  match_name?: string;
   player_name?: string | null;
   market_type: string;
   operator: '>=' | '<=' | '=';
@@ -161,51 +194,125 @@ function matchPlayer(candidate: string, target: string): boolean {
   return lastA === lastB && partsA[0]?.[0] === partsB[0]?.[0];
 }
 
+export async function resolveMatchExternalId(
+  sport: 'nba' | 'football',
+  league: string,
+  matchName: string | undefined,
+  fetchFn: typeof fetch = fetch
+): Promise<string | null> {
+  if (!matchName || !matchName.trim()) return null;
+
+  const url =
+    sport === 'nba'
+      ? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
+      : `https://site.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
+
+  const raw = await fetchWithCache(
+    `scoreboard:${sport}:${league}`,
+    async () => {
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(`ESPN scoreboard ${res.status}`);
+      return res.json();
+    },
+    60_000
+  );
+
+  const scoreboard = EspnScoreboardSchema.parse(raw);
+  const teams = matchName
+    .split(/\s+(?:vs\.?|at|@|-)\s+/i)
+    .map((t) => normalizePlayerName(t))
+    .filter(Boolean);
+
+  if (teams.length < 2) return null;
+
+  for (const ev of scoreboard.events) {
+    const evNorm = normalizePlayerName(ev.name);
+    const matchesAll = teams.every((team) => {
+      const words = team.split(' ').filter((w) => w.length > 2);
+      const lastWord = words[words.length - 1] ?? team;
+      return evNorm.includes(lastWord);
+    });
+    if (matchesAll) return ev.id;
+  }
+
+  return null;
+}
+
 export function extractNbaStat(
-  boxscore: NbaBoxscore,
+  summary: NbaEspnSummary,
   playerName: string | null | undefined,
   marketType: string
 ): { currentValue: number; isStarted: boolean; isFinal: boolean; found: boolean } {
-  const isStarted = boxscore.game.gameStatus >= 2;
-  const isFinal = boxscore.game.gameStatus === 3;
+  const comp = summary.header.competitions[0];
+  const state = comp?.status.type.state ?? 'pre';
+  const isStarted = state !== 'pre';
+  const isFinal = state === 'post';
+  const home = comp?.competitors.find((c) => c.homeAway === 'home');
+  const away = comp?.competitors.find((c) => c.homeAway === 'away');
+  const homeScore = Number(home?.score ?? 0);
+  const awayScore = Number(away?.score ?? 0);
   const normalizedMarket = marketType.toLowerCase();
 
+  if (normalizedMarket.includes('ganador') || normalizedMarket.includes('moneyline')) {
+    if (playerName) {
+      const targetNorm = normalizePlayerName(playerName);
+      const homeNorm = normalizePlayerName(home?.team.displayName ?? '');
+      const awayNorm = normalizePlayerName(away?.team.displayName ?? '');
+      if (homeNorm.includes(targetNorm) || targetNorm.includes(homeNorm)) {
+        return { currentValue: homeScore > awayScore ? 1 : 0, isStarted, isFinal, found: true };
+      }
+      if (awayNorm.includes(targetNorm) || targetNorm.includes(awayNorm)) {
+        return { currentValue: awayScore > homeScore ? 1 : 0, isStarted, isFinal, found: true };
+      }
+    }
+    return { currentValue: homeScore > awayScore ? 1 : 0, isStarted, isFinal, found: true };
+  }
+
   if (!playerName) {
-    const totalPoints = boxscore.game.homeTeam.score + boxscore.game.awayTeam.score;
+    const totalPoints = homeScore + awayScore;
     if (normalizedMarket.includes('total')) {
       return { currentValue: totalPoints, isStarted, isFinal, found: true };
     }
-    return {
-      currentValue: boxscore.game.homeTeam.score - boxscore.game.awayTeam.score,
-      isStarted,
-      isFinal,
-      found: true,
-    };
+    return { currentValue: homeScore - awayScore, isStarted, isFinal, found: true };
   }
 
-  const allPlayers = [...boxscore.game.homeTeam.players, ...boxscore.game.awayTeam.players];
-  const player = allPlayers.find((p) => matchPlayer(p.name, playerName));
-  if (!player) return { currentValue: 0, isStarted, isFinal, found: false };
+  const teamPlayers = summary.boxscore?.players ?? [];
+  for (const teamBlock of teamPlayers) {
+    const statBlock = teamBlock.statistics[0];
+    if (!statBlock) continue;
+    const labels = statBlock.labels;
+    const athlete = statBlock.athletes.find((a) => matchPlayer(a.athlete.displayName, playerName));
+    if (!athlete) continue;
 
-  const s = player.statistics;
-  if (normalizedMarket.includes('p+r+a')) {
-    return {
-      currentValue: s.points + s.reboundsTotal + s.assists,
-      isStarted,
-      isFinal,
-      found: true,
+    const getNum = (label: string) => {
+      const idx = labels.indexOf(label);
+      if (idx === -1) return 0;
+      const val = athlete.stats[idx] ?? '0';
+      if (label === '3PT') return Number(val.split('-')[0] ?? 0);
+      return Number(val) || 0;
     };
+
+    const pts = getNum('PTS');
+    const reb = getNum('REB');
+    const ast = getNum('AST');
+    const threes = getNum('3PT');
+
+    if (normalizedMarket.includes('p+r+a')) {
+      return { currentValue: pts + reb + ast, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('rebote')) {
+      return { currentValue: reb, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('asist')) {
+      return { currentValue: ast, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('triple')) {
+      return { currentValue: threes, isStarted, isFinal, found: true };
+    }
+    return { currentValue: pts, isStarted, isFinal, found: true };
   }
-  if (normalizedMarket.includes('rebote')) {
-    return { currentValue: s.reboundsTotal, isStarted, isFinal, found: true };
-  }
-  if (normalizedMarket.includes('asist')) {
-    return { currentValue: s.assists, isStarted, isFinal, found: true };
-  }
-  if (normalizedMarket.includes('triple')) {
-    return { currentValue: s.threePointersMade, isStarted, isFinal, found: true };
-  }
-  return { currentValue: s.points, isStarted, isFinal, found: true };
+
+  return { currentValue: 0, isStarted, isFinal, found: false };
 }
 
 function sumFootballTeamStat(summary: FootballSummary, statNames: string[]): number {
@@ -276,7 +383,6 @@ export function evaluateLegStatus(
     return 'won';
   }
 
-  // Monotonic increasing stats cannot decrease once over target_value
   if (leg.operator === '<=' && currentValue > leg.target_value) {
     return 'lost';
   }
@@ -297,7 +403,14 @@ export function evaluateLegStatus(
 export async function runLiveCycle(
   activeLegs: LiveLegInput[],
   fetchFn: typeof fetch = fetch
-): Promise<Array<{ legId: string; currentValue: number; newStatus: LiveLegInput['status'] }>> {
+): Promise<
+  Array<{
+    legId: string;
+    matchExternalId?: string;
+    currentValue: number;
+    newStatus: LiveLegInput['status'];
+  }>
+> {
   // Sleep mode: 0 external requests when no active legs
   if (activeLegs.length === 0) {
     return [];
@@ -305,34 +418,44 @@ export async function runLiveCycle(
 
   const updates: Array<{
     legId: string;
+    matchExternalId?: string;
     currentValue: number;
     newStatus: LiveLegInput['status'];
   }> = [];
 
   for (const leg of activeLegs) {
-    if (!leg.match_external_id) continue;
-
     try {
+      let matchId = leg.match_external_id ?? null;
+      if (!matchId && leg.match_name) {
+        matchId = await resolveMatchExternalId(leg.sport, leg.league, leg.match_name, fetchFn);
+      }
+      if (!matchId) continue;
+
       if (leg.sport === 'nba') {
-        const url = `https://cdn.nba.com/static/json/liveData/boxscore/boxscore_${leg.match_external_id}.json`;
-        const raw = await fetchWithCache(`nba:${leg.match_external_id}`, async () => {
+        const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${matchId}`;
+        const raw = await fetchWithCache(`nba:${matchId}`, async () => {
           const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
-          if (!res.ok) throw new Error(`NBA CDN ${res.status}`);
+          if (!res.ok) throw new Error(`ESPN NBA ${res.status}`);
           return res.json();
         });
-        const parsed = NbaBoxscoreSchema.parse(raw);
+        const parsed = NbaEspnSummarySchema.parse(raw);
         const { currentValue, isStarted, isFinal, found } = extractNbaStat(
           parsed,
           leg.player_name,
           leg.market_type
         );
-        if (!found && leg.player_name) continue;
+        if (!found && leg.player_name && isStarted) continue;
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
-        updates.push({ legId: leg.id, currentValue, newStatus });
+        updates.push({
+          legId: leg.id,
+          matchExternalId: !leg.match_external_id ? matchId : undefined,
+          currentValue,
+          newStatus,
+        });
       } else {
         const slug = FOOTBALL_LEAGUE_SLUGS[leg.league] ?? 'eng.1';
-        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${leg.match_external_id}`;
-        const raw = await fetchWithCache(`football:${slug}:${leg.match_external_id}`, async () => {
+        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${matchId}`;
+        const raw = await fetchWithCache(`football:${slug}:${matchId}`, async () => {
           const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
           if (!res.ok) throw new Error(`ESPN ${res.status}`);
           return res.json();
@@ -340,7 +463,12 @@ export async function runLiveCycle(
         const parsed = FootballSummarySchema.parse(raw);
         const { currentValue, isStarted, isFinal } = extractFootballStat(parsed, leg.market_type);
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
-        updates.push({ legId: leg.id, currentValue, newStatus });
+        updates.push({
+          legId: leg.id,
+          matchExternalId: !leg.match_external_id ? matchId : undefined,
+          currentValue,
+          newStatus,
+        });
       }
     } catch (err) {
       console.error(
