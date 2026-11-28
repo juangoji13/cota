@@ -6,7 +6,7 @@ import {
 import { isSupabaseConfigured, supabase } from './supabase';
 import type { Bet, Bookmaker, WalletTransaction } from '../types/cota';
 
-const LOCAL_STORAGE_KEY = 'cota:local-state:v1';
+const LOCAL_STORAGE_KEY = 'cota:local-state:v2';
 
 export interface AppDataState {
   bookmakers: Bookmaker[];
