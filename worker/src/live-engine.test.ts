@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clearLiveCache, runLiveCycle, type LiveLegInput } from './live-engine.js';
+import {
+  clearLiveCache,
+  resolveMatchExternalId,
+  runLiveCycle,
+  type LiveLegInput,
+} from './live-engine.js';
 import { formatHumanizedPushMessage, sendWebPush } from './push.js';
 
 describe('Live Worker & Web Push (Gate 3)', () => {
@@ -10,32 +15,41 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('validates NBA CDN & ESPN Football responses with Zod and evaluates leg wins', async () => {
+  it('validates ESPN NBA & Football responses with Zod and evaluates leg wins', async () => {
     clearLiveCache();
     const mockFetch = vi.fn(async (url: string) => {
-      if (url.includes('cdn.nba.com')) {
+      if (url.includes('basketball/nba/summary')) {
         return {
           ok: true,
           json: async () => ({
-            game: {
-              gameId: '0022600301',
-              gameStatus: 2,
-              homeTeam: {
-                teamName: 'Lakers',
-                score: 98,
-                players: [
-                  {
-                    name: 'Luka Doncic',
-                    statistics: {
-                      points: 31,
-                      reboundsTotal: 8,
-                      assists: 7,
-                      threePointersMade: 4,
+            header: {
+              id: '401909326',
+              competitions: [
+                {
+                  status: { type: { state: 'in' } },
+                  competitors: [
+                    { homeAway: 'home', score: '98', team: { displayName: 'Lakers' } },
+                    { homeAway: 'away', score: '95', team: { displayName: 'Mavericks' } },
+                  ],
+                },
+              ],
+            },
+            boxscore: {
+              players: [
+                {
+                  statistics: [
+                    {
+                      labels: ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST'],
+                      athletes: [
+                        {
+                          athlete: { displayName: 'Luka Doncic' },
+                          stats: ['32', '31', '10-20', '4-9', '7-8', '8', '7'],
+                        },
+                      ],
                     },
-                  },
-                ],
-              },
-              awayTeam: { teamName: 'Mavericks', score: 95, players: [] },
+                  ],
+                },
+              ],
             },
           }),
         };
@@ -65,7 +79,7 @@ describe('Live Worker & Web Push (Gate 3)', () => {
         bet_id: 'bet-1',
         sport: 'nba',
         league: 'NBA',
-        match_external_id: '0022600301',
+        match_external_id: '401909326',
         player_name: 'Luka Doncic',
         market_type: 'Puntos',
         operator: '>=',
@@ -89,8 +103,39 @@ describe('Live Worker & Web Push (Gate 3)', () => {
 
     const updates = await runLiveCycle(legs, mockFetch as unknown as typeof fetch);
     expect(updates).toHaveLength(2);
-    expect(updates[0]).toEqual({ legId: 'leg-1', currentValue: 31, newStatus: 'won' });
-    expect(updates[1]).toEqual({ legId: 'leg-2', currentValue: 1, newStatus: 'live' });
+    expect(updates[0]).toEqual({
+      legId: 'leg-1',
+      matchExternalId: undefined,
+      currentValue: 31,
+      newStatus: 'won',
+    });
+    expect(updates[1]).toEqual({
+      legId: 'leg-2',
+      matchExternalId: undefined,
+      currentValue: 1,
+      newStatus: 'live',
+    });
+  });
+
+  it('auto-resolves match_external_id from ESPN scoreboard by team names', async () => {
+    clearLiveCache();
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        events: [
+          { id: '401909326', name: 'Miami Heat at New York Knicks' },
+          { id: '401909327', name: 'Toronto Raptors at Brooklyn Nets' },
+        ],
+      }),
+    }));
+
+    const resolved = await resolveMatchExternalId(
+      'nba',
+      'NBA',
+      'New York Knicks vs. Miami Heat',
+      mockFetch as unknown as typeof fetch
+    );
+    expect(resolved).toBe('401909326');
   });
 
   it('formats humanized push notifications and dispatches via web-push', async () => {
@@ -128,20 +173,34 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     const mockFetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        game: {
-          gameId: '0022600302',
-          gameStatus: 2,
-          homeTeam: {
-            teamName: 'Nuggets',
-            score: 88,
-            players: [
-              {
-                name: 'Nikola Jokić',
-                statistics: { points: 28, reboundsTotal: 11, assists: 9, threePointersMade: 2 },
-              },
-            ],
-          },
-          awayTeam: { teamName: 'Suns', score: 85, players: [] },
+        header: {
+          id: '401909330',
+          competitions: [
+            {
+              status: { type: { state: 'in' } },
+              competitors: [
+                { homeAway: 'home', score: '88', team: { displayName: 'Nuggets' } },
+                { homeAway: 'away', score: '85', team: { displayName: 'Suns' } },
+              ],
+            },
+          ],
+        },
+        boxscore: {
+          players: [
+            {
+              statistics: [
+                {
+                  labels: ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST'],
+                  athletes: [
+                    {
+                      athlete: { displayName: 'Nikola Jokić' },
+                      stats: ['30', '28', '11-18', '2-4', '4-4', '11', '9'],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
         },
       }),
     }));
@@ -153,7 +212,7 @@ describe('Live Worker & Web Push (Gate 3)', () => {
           bet_id: 'bet-2',
           sport: 'nba',
           league: 'NBA',
-          match_external_id: '0022600302',
+          match_external_id: '401909330',
           player_name: 'N. Jokic',
           market_type: 'Puntos',
           operator: '<=',
@@ -165,7 +224,9 @@ describe('Live Worker & Web Push (Gate 3)', () => {
       mockFetch as unknown as typeof fetch
     );
 
-    expect(updates).toEqual([{ legId: 'leg-accent', currentValue: 28, newStatus: 'lost' }]);
+    expect(updates).toEqual([
+      { legId: 'leg-accent', matchExternalId: undefined, currentValue: 28, newStatus: 'lost' },
+    ]);
   });
 
   it('extracts advanced football markets (corners, shots on target, cards) from ESPN boxscore', async () => {
@@ -222,6 +283,8 @@ describe('Live Worker & Web Push (Gate 3)', () => {
       mockFetch as unknown as typeof fetch
     );
 
-    expect(updates).toEqual([{ legId: 'leg-corners', currentValue: 11, newStatus: 'won' }]);
+    expect(updates).toEqual([
+      { legId: 'leg-corners', matchExternalId: undefined, currentValue: 11, newStatus: 'won' },
+    ]);
   });
 });
