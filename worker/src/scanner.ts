@@ -7,15 +7,39 @@ import {
 } from '../../src/lib/scanner-schema.js';
 
 const SCANNER_SYSTEM_PROMPT = `Eres un extractor de tickets deportivos para COTA.
-Analiza de 1 a 3 capturas de pantalla (pueden ser capturas con scroll solapadas del mismo ticket).
-Reconoce formatos de BetPlay, RushBet y Betano.
-Reglas estrictas:
+Analiza de 1 a 3 capturas de pantalla (pueden ser capturas con scroll solapadas del mismo ticket) de BetPlay, RushBet o Betano.
+
+Devuelve ÚNICAMENTE un objeto JSON con EXACTAMENTE esta estructura y nombres de claves en inglés:
+{
+  "bookmaker": "BetPlay" | "RushBet" | "Betano",
+  "status": "pending" | "live" | "won" | "lost" | "cashout" | "void",
+  "is_freebet": boolean,
+  "stake": number,
+  "total_odds": number,
+  "actual_payout": number,
+  "legs": [
+    {
+      "sport": "nba" | "football",
+      "league": "NBA" | "Premier League" | "LaLiga" | "Serie A" | "Bundesliga" | "Ligue 1" | "Primeira Liga",
+      "match_name": "Equipo Local vs. Equipo Visitante",
+      "player_name": "Nombre Jugador" | null,
+      "market_type": "Puntos" | "Rebotes" | "Asistencias" | "Triples" | "P+R+A" | "Total de Puntos" | "Ganador" | "Ambos anotan" | "Córners" | "Tarjetas" | "Remates al arco" | "Goles",
+      "operator": ">=" | "<=" | "=",
+      "target_value": number,
+      "leg_odds": number,
+      "status": "pending" | "live" | "won" | "lost" | "void",
+      "is_bet_builder": boolean,
+      "group_odds": number | null
+    }
+  ]
+}
+
+Reglas:
 1. Deduplica selecciones repetidas por solapamiento entre capturas.
-2. Si hay múltiples selecciones del mismo partido marcadas como Bet Builder / Crear Apuesta, marca is_bet_builder=true y asigna group_odds.
+2. En NBA "Más de 222.5" es operator ">=" y target_value 222.5; "13+" o "3+" es operator ">=" y target_value 13 o 3; "Ganador" tiene operator "=", target_value 1 y player_name con el equipo elegido.
 3. Si el ticket es Freebet / Apuesta Gratis, marca is_freebet=true.
-4. Si el ticket ya está liquidado (Ganado, Perdido, Cash Out), asigna status='won'|'lost'|'cashout' y actual_payout correspondiente.
-5. Mercados soportados: NBA (Ganador, Hándicap, Total puntos, Puntos, Rebotes, Asistencias, Triples, P+R+A) y Fútbol (Ganador 1X2, Doble oportunidad, Ambos anotan, Más/Menos goles, Córners, Tarjetas, Goles, Asistencias, Remates totales, Remates al arco).
-Devuelve ÚNICAMENTE un JSON válido que cumpla el esquema.`;
+4. Si el ticket ya está liquidado, asigna status="won"|"lost"|"cashout" y actual_payout numérico (0 si está pendiente o en vivo).
+5. Nunca devuelvas null en actual_payout (usa 0).`;
 
 export class ScannerConfigError extends Error {
   statusCode = 503;

@@ -1,27 +1,53 @@
 import { z } from 'zod';
 
+const normalizeBookmaker = (val: unknown) => {
+  if (typeof val !== 'string') return val;
+  const low = val.trim().toLowerCase();
+  if (low.includes('betplay')) return 'BetPlay';
+  if (low.includes('rushbet')) return 'RushBet';
+  if (low.includes('betano')) return 'Betano';
+  return val;
+};
+
+const normalizeSport = (val: unknown) => {
+  if (typeof val !== 'string') return val;
+  const low = val.trim().toLowerCase();
+  if (low.includes('nba') || low.includes('baloncesto') || low.includes('basket')) return 'nba';
+  if (low.includes('fut') || low.includes('foot') || low.includes('soccer')) return 'football';
+  return val;
+};
+
+const nullableNumber = (fallback: number) =>
+  z.preprocess((v) => (v === null || v === undefined || v === '' ? fallback : Number(v)), z.number());
+
 export const ScannedLegSchema = z.object({
-  sport: z.enum(['nba', 'football']),
-  league: z.string().min(1),
+  sport: z.preprocess(normalizeSport, z.enum(['nba', 'football'])),
+  league: z.string().min(1).default('NBA'),
   match_name: z.string().min(1),
   player_name: z.string().nullable().optional(),
   market_type: z.string().min(1),
-  operator: z.enum(['>=', '<=', '=']),
-  target_value: z.number(),
-  leg_odds: z.number().min(1),
+  operator: z.enum(['>=', '<=', '=']).default('>='),
+  target_value: nullableNumber(1),
+  leg_odds: z.preprocess((v) => Math.max(1, Number(v) || 1), z.number().min(1)),
   status: z.enum(['pending', 'live', 'won', 'lost', 'void']).default('pending'),
-  is_bet_builder: z.boolean().default(false),
-  group_odds: z.number().min(1).optional(),
+  is_bet_builder: z.preprocess((v) => Boolean(v), z.boolean()).default(false),
+  group_odds: z.preprocess(
+    (v) => (v === null || v === undefined ? undefined : Math.max(1, Number(v) || 1)),
+    z.number().min(1).optional()
+  ),
 });
 
 export const ScannedTicketSchema = z.object({
-  bookmaker: z.enum(['BetPlay', 'RushBet', 'Betano']),
+  bookmaker: z.preprocess(normalizeBookmaker, z.enum(['BetPlay', 'RushBet', 'Betano'])),
   status: z.enum(['pending', 'live', 'won', 'lost', 'cashout', 'void']).default('pending'),
-  is_freebet: z.boolean().default(false),
-  stake: z.number().nonnegative(),
-  total_odds: z.number().min(1),
-  actual_payout: z.number().nonnegative().default(0),
-  placed_at: z.string().optional(),
+  is_freebet: z.preprocess((v) => Boolean(v), z.boolean()).default(false),
+  stake: z.preprocess((v) => Math.max(0, Number(v) || 0), z.number().nonnegative()),
+  total_odds: z.preprocess((v) => Math.max(1, Number(v) || 1), z.number().min(1)),
+  actual_payout: z.preprocess(
+    (v) => (v === null || v === undefined ? 0 : Math.max(0, Number(v) || 0)),
+    z.number().nonnegative()
+  ).default(0),
+  placed_at: z.string().nullable().optional(),
   settled_at: z.string().nullable().optional(),
   legs: z.array(ScannedLegSchema).min(1),
 });
