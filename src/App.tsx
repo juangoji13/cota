@@ -21,7 +21,13 @@ import {
   moveMoneyRemote,
   placeBetRemote,
   saveLocalAppState,
+  settleBetLostRemote,
   settleBetWonRemote,
+  shareBetRemote,
+  toggleBookmakerRemote,
+  updateBetRemote,
+  updateLegStatusRemote,
+  updatePrivacyRemote,
 } from './lib/repository';
 import {
   computeMonthlyEvolution,
@@ -187,6 +193,7 @@ export function App() {
         )
       );
     }
+    updateBetRemote(updated).catch(() => {});
   }
 
   function handleMoveMoney(bookmakerId: string, type: 'deposit' | 'withdrawal', amount: number) {
@@ -210,6 +217,8 @@ export function App() {
   }
 
   function handleMarkLegWon(betId: string, legId: string) {
+    const target = bets.find((b) => b.id === betId);
+    const leg = target?.legs.find((l) => l.id === legId);
     setBets((prev) =>
       prev.map((b) =>
         b.id === betId
@@ -222,6 +231,43 @@ export function App() {
           : b
       )
     );
+    updateLegStatusRemote(legId, 'won', leg?.target_value).catch(() => {});
+  }
+
+  function handleMarkLegLost(betId: string, legId: string) {
+    setBets((prev) =>
+      prev.map((b) =>
+        b.id === betId
+          ? {
+              ...b,
+              status: 'lost',
+              actual_payout: 0,
+              settled_at: new Date().toISOString(),
+              legs: b.legs.map((l) => (l.id === legId ? { ...l, status: 'lost' } : l)),
+            }
+          : b
+      )
+    );
+    updateLegStatusRemote(legId, 'lost').catch(() => {});
+    settleBetLostRemote(betId).catch(() => {});
+    toast.error('Línea marcada como perdida');
+  }
+
+  function handleLoseParlay(betId: string) {
+    setBets((prev) =>
+      prev.map((b) =>
+        b.id === betId
+          ? {
+              ...b,
+              status: 'lost',
+              actual_payout: 0,
+              settled_at: new Date().toISOString(),
+            }
+          : b
+      )
+    );
+    settleBetLostRemote(betId).catch(() => {});
+    toast.error('Ticket cerrado como perdido');
   }
 
   function handleVoidLeg(betId: string, legId: string) {
@@ -230,6 +276,8 @@ export function App() {
     const updated = applyVoidToLeg(target, legId);
 
     setBets((prev) => prev.map((b) => (b.id === betId ? updated : b)));
+    updateLegStatusRemote(legId, 'void').catch(() => {});
+    updateBetRemote(updated).catch(() => {});
 
     if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0) {
       setBookmakers((prev) =>
@@ -410,10 +458,18 @@ export function App() {
                     onSelectBookmaker={setSelectedBookmaker}
                     privacyMode={privacyMode}
                     onMarkLegWon={handleMarkLegWon}
+                    onMarkLegLost={handleMarkLegLost}
                     onVoidLeg={handleVoidLeg}
                     onCashOut={handleCashOut}
                     onWinParlay={handleWinParlay}
+                    onLoseParlay={handleLoseParlay}
                     onEditBet={setEditingBet}
+                    onShareBet={(betId) => {
+                      setBets((prev) =>
+                        prev.map((b) => (b.id === betId ? { ...b, is_shared: true } : b))
+                      );
+                      shareBetRemote(betId).catch(() => {});
+                    }}
                   />
                 )}
                 {activeTab === 'history' && <HistoryView bets={bets} privacyMode={privacyMode} />}
@@ -449,12 +505,20 @@ export function App() {
           <SettingsBackFace
             bookmakers={bookmakers}
             privacyDefault={privacyMode}
-            onTogglePrivacyDefault={() => setPrivacyMode((v) => !v)}
-            onToggleBookmaker={(id) =>
+            onTogglePrivacyDefault={() => {
+              const next = !privacyMode;
+              setPrivacyMode(next);
+              updatePrivacyRemote(next).catch(() => {});
+            }}
+            onToggleBookmaker={(id) => {
+              const target = bookmakers.find((b) => b.id === id);
+              if (!target) return;
+              const nextActive = !target.is_active;
               setBookmakers((prev) =>
-                prev.map((b) => (b.id === id ? { ...b, is_active: !b.is_active } : b))
-              )
-            }
+                prev.map((b) => (b.id === id ? { ...b, is_active: nextActive } : b))
+              );
+              toggleBookmakerRemote(id, nextActive).catch(() => {});
+            }}
             onSignOut={async () => {
               if (supabase) await supabase.auth.signOut();
               try {
