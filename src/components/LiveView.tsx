@@ -1,5 +1,5 @@
 import NumberFlow from '@number-flow/react';
-import { Share2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Share2 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -39,6 +39,8 @@ export function LiveView({
   const [cashoutPromptId, setCashoutPromptId] = useState<string | null>(null);
   const [cashoutInput, setCashoutInput] = useState('');
   const [justWonLegIds, setJustWonLegIds] = useState<Set<string>>(() => new Set());
+  const [collapsedBetIds, setCollapsedBetIds] = useState<Set<string>>(() => new Set());
+  const [liveOnlyFilter, setLiveOnlyFilter] = useState<'all' | 'live'>('all');
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -49,13 +51,28 @@ export function LiveView({
 
   const bookmakerFilters = ['Todas', ...activeBookmakers];
 
-  const activeBets = bets.filter(
-    (b) =>
-      (b.status === 'live' || b.status === 'pending') &&
-      (selectedBookmaker === 'Todas' || b.bookmaker_name === selectedBookmaker)
-  );
+  const activeBets = bets.filter((b) => {
+    const isActive = b.status === 'live' || b.status === 'pending';
+    if (!isActive) return false;
+    const matchesBookmaker =
+      selectedBookmaker === 'Todas' || b.bookmaker_name === selectedBookmaker;
+    if (!matchesBookmaker) return false;
+    if (liveOnlyFilter === 'live') {
+      return b.legs.some((l) => l.status === 'live');
+    }
+    return true;
+  });
 
   const totalPotential = activeBets.reduce((s, b) => s + b.potential_payout, 0);
+
+  function toggleCollapse(betId: string) {
+    setCollapsedBetIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(betId)) next.delete(betId);
+      else next.add(betId);
+      return next;
+    });
+  }
 
   function openCashOutPrompt(bet: Bet) {
     setCashoutPromptId(bet.id);
@@ -107,26 +124,38 @@ export function LiveView({
   }
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4">
       {/* Plain typographic bookmaker filter — ZERO pills or filled chips */}
-      <div className="flex items-center gap-5 border-b border-[#EAEAEA] pb-3 overflow-x-auto">
-        {bookmakerFilters.map((name) => {
-          const active = selectedBookmaker === name;
-          return (
-            <button
-              key={name}
-              type="button"
-              onClick={() => onSelectBookmaker(name)}
-              className={`text-sm whitespace-nowrap transition-colors ${
-                active
-                  ? 'font-semibold text-[#111111] underline underline-offset-8 decoration-2'
-                  : 'text-[#888888] hover:text-[#111111]'
-              }`}
-            >
-              {name}
-            </button>
-          );
-        })}
+      <div className="flex items-center justify-between border-b border-[#EAEAEA] pb-2.5 gap-3">
+        <div className="flex items-center gap-4 overflow-x-auto">
+          {bookmakerFilters.map((name) => {
+            const active = selectedBookmaker === name;
+            return (
+              <button
+                key={name}
+                type="button"
+                onClick={() => onSelectBookmaker(name)}
+                className={`text-sm whitespace-nowrap transition-colors ${
+                  active
+                    ? 'font-semibold text-[#111111] underline underline-offset-8 decoration-2'
+                    : 'text-[#888888] hover:text-[#111111]'
+                }`}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setLiveOnlyFilter((f) => (f === 'all' ? 'live' : 'all'))}
+          className={`text-xs whitespace-nowrap transition-colors ${
+            liveOnlyFilter === 'live' ? 'font-semibold text-[#10B981]' : 'text-[#888888]'
+          }`}
+        >
+          {liveOnlyFilter === 'live' ? 'Solo en vivo' : 'Ver en vivo'}
+        </button>
       </div>
 
       {/* Perspective roller container on bookmaker switch */}
@@ -138,12 +167,13 @@ export function LiveView({
             animate={{ rotateX: 0, opacity: 1 }}
             exit={prefersReduced ? undefined : { rotateX: 14, opacity: 0 }}
             transition={{ duration: 0.24, ease: 'easeOut' }}
-            className="space-y-6"
+            className="space-y-4"
           >
-            <div className="flex items-baseline justify-between border-b border-[#EAEAEA] pb-4">
+            {/* Subtle editorial summary surface (#F5F5F5) */}
+            <div className="bg-[#F5F5F5] rounded-2xl px-4 py-3.5 flex items-baseline justify-between">
               <div>
                 <p className="text-xs text-[#666666]">Retorno potencial en juego</p>
-                <div className="mt-1 text-3xl font-semibold tabular-nums tracking-tight">
+                <div className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">
                   {privacyMode ? (
                     <span>••••••</span>
                   ) : (
@@ -151,13 +181,13 @@ export function LiveView({
                   )}
                 </div>
               </div>
-              <span className="text-xs text-[#666666] tabular-nums">
+              <span className="text-xs font-medium text-[#666666] tabular-nums">
                 {activeBets.length} {activeBets.length === 1 ? 'ticket' : 'tickets'}
               </span>
             </div>
 
             {activeBets.length === 0 ? (
-              <div className="py-12 text-sm text-[#666666]">
+              <div className="py-10 text-sm text-[#666666]">
                 No tienes tickets activos en {selectedBookmaker}.
               </div>
             ) : (
@@ -167,6 +197,14 @@ export function LiveView({
                   const isRecoiling = recoilingBetId === bet.id;
                   const isProcessing = processingBetId === bet.id;
                   const showingCashout = cashoutPromptId === bet.id;
+                  const isCollapsed = collapsedBetIds.has(bet.id);
+
+                  const wonLegsCount = bet.legs.filter((l) => l.status === 'won').length;
+                  const liveLegsCount = bet.legs.filter((l) => l.status === 'live').length;
+                  const pendingLegsCount = bet.legs.filter((l) => l.status === 'pending').length;
+                  const progressPct =
+                    bet.legs.length > 0 ? Math.round((wonLegsCount / bet.legs.length) * 100) : 0;
+
                   return (
                     <motion.article
                       key={bet.id}
@@ -178,154 +216,230 @@ export function LiveView({
                             : { scale: 1, y: 0, x: 0, rotateX: 0, opacity: 1 }
                       }
                       transition={{ duration: 0.36, ease: 'easeInOut' }}
-                      className="py-5 space-y-4"
+                      className="py-4 space-y-3"
                     >
-                      <div className="flex items-baseline justify-between">
-                        <div>
-                          <span className="text-xs text-[#666666]">
-                            {bet.bookmaker_name}
-                            {bet.is_freebet ? ' · Freebet' : ''}
-                          </span>
-                          <p className="text-lg font-semibold tabular-nums">
-                            Cuota {formatOdds(bet.total_odds)}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-xs text-[#666666]">
-                            Jugado {formatAmount(bet.stake, privacyMode)}
-                          </p>
-                          <p className="text-sm font-semibold tabular-nums">
-                            Gana {formatAmount(bet.potential_payout, privacyMode)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <ul className="divide-y divide-[#EAEAEA] border-t border-[#EAEAEA] perspective-1200">
-                        {bet.legs.map((leg) => {
-                          const isWon = leg.status === 'won';
-                          const isVoid = leg.status === 'void';
-                          const shouldFlip = justWonLegIds.has(leg.id) && isWon && !prefersReduced;
-                          return (
-                            <motion.li
-                              key={leg.id}
-                              animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
-                              transition={{ duration: 0.45, ease: 'easeOut' }}
-                              className="py-3 flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-xs text-[#666666] truncate">
-                                  {leg.league} · {leg.match_name}
-                                </p>
-                                <p
-                                  className={`text-sm font-medium ${
-                                    isWon
-                                      ? 'text-[#10B981]'
-                                      : leg.status === 'lost'
-                                        ? 'text-[#EF4444]'
-                                        : isVoid
-                                          ? 'text-[#888888] line-through'
-                                          : 'text-[#111111]'
-                                  }`}
-                                >
-                                  {leg.player_name ? `${leg.player_name} · ` : ''}
-                                  {leg.market_type} {leg.operator} {leg.target_value}
-                                </p>
-                                <p className="text-xs text-[#666666] tabular-nums">
-                                  {leg.current_value} / {leg.target_value}
-                                </p>
-                              </div>
-
-                              <div className="flex items-center gap-3 shrink-0">
-                                {!isWon && !isVoid && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleLegWonClick(bet.id, leg.id)}
-                                      className="text-xs text-[#10B981] font-medium"
-                                    >
-                                      Cumplida
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onVoidLeg(bet.id, leg.id)}
-                                      className="text-xs text-[#888888]"
-                                    >
-                                      Nula
-                                    </button>
-                                  </>
-                                )}
-                                <span className="text-sm tabular-nums font-medium">
-                                  {formatOdds(leg.leg_odds)}
+                      {/* Collapsible 1-line header */}
+                      <button
+                        type="button"
+                        onClick={() => toggleCollapse(bet.id)}
+                        aria-expanded={!isCollapsed}
+                        className="w-full text-left flex items-center justify-between gap-2 group"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 text-xs text-[#666666]">
+                            <span className="font-semibold text-[#111111]">
+                              {bet.bookmaker_name}
+                            </span>
+                            <span>·</span>
+                            <span>{bet.legs.length} líneas</span>
+                            {liveLegsCount > 0 && (
+                              <>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1 text-[#10B981] font-medium">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                                  {liveLegsCount} en vivo
                                 </span>
-                              </div>
-                            </motion.li>
-                          );
-                        })}
-                      </ul>
+                              </>
+                            )}
+                            {bet.is_freebet && <span>· Freebet</span>}
+                          </div>
 
-                      {showingCashout && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <input
-                            type="number"
-                            value={cashoutInput}
-                            onChange={(e) => setCashoutInput(e.target.value)}
-                            aria-label="Monto Cash Out"
-                            className="w-32 border-b border-[#111111] py-1 text-sm tabular-nums outline-none"
+                          <div className="mt-1 flex items-baseline justify-between pr-2">
+                            <p className="text-base font-semibold tabular-nums">
+                              Cuota {formatOdds(bet.total_odds)}
+                            </p>
+                            <p className="text-xs text-[#666666] tabular-nums">
+                              {formatAmount(bet.stake, privacyMode)} →{' '}
+                              <span className="font-semibold text-[#111111]">
+                                {formatAmount(bet.potential_payout, privacyMode)}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <span className="p-1 text-[#888888] group-hover:text-[#111111] shrink-0">
+                          {isCollapsed ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronUp className="w-4 h-4" />
+                          )}
+                        </span>
+                      </button>
+
+                      {/* Progress bar */}
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1 bg-[#F5F5F5] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#10B981] transition-all duration-300"
+                            style={{ width: `${progressPct}%` }}
                           />
-                          <button
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => handleConfirmCashOut(bet)}
-                            className="text-xs font-medium text-[#111111] underline underline-offset-4"
-                          >
-                            Confirmar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setCashoutPromptId(null)}
-                            className="text-xs text-[#888888]"
-                          >
-                            Cancelar
-                          </button>
                         </div>
-                      )}
-
-                      <div className="flex items-center justify-between pt-1 text-xs">
-                        <div className="flex items-center gap-4">
-                          <button
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => openCashOutPrompt(bet)}
-                            className="font-medium text-[#111111] underline underline-offset-4 disabled:opacity-40"
-                          >
-                            Cash Out
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => handleWinClick(bet)}
-                            className="font-medium text-[#10B981] disabled:opacity-40"
-                          >
-                            Cerrar ganado
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEditBet(bet)}
-                            className="text-[#666666] hover:text-[#111111]"
-                          >
-                            Editar
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleShare(bet)}
-                          aria-label="Compartir ticket"
-                          className="inline-flex items-center gap-1 text-[#666666] hover:text-[#111111]"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>Compartir</span>
-                        </button>
+                        <span className="text-[11px] text-[#666666] tabular-nums">
+                          {wonLegsCount}/{bet.legs.length}
+                          {pendingLegsCount > 0 ? ` · ${pendingLegsCount} por iniciar` : ''}
+                        </span>
                       </div>
+
+                      {!isCollapsed && (
+                        <>
+                          <ul className="divide-y divide-[#EAEAEA] border-t border-[#EAEAEA] perspective-1200">
+                            {bet.legs.map((leg) => {
+                              const isWon = leg.status === 'won';
+                              const isLive = leg.status === 'live';
+                              const isLost = leg.status === 'lost';
+                              const isVoid = leg.status === 'void';
+                              const shouldFlip =
+                                justWonLegIds.has(leg.id) && isWon && !prefersReduced;
+
+                              return (
+                                <motion.li
+                                  key={leg.id}
+                                  animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
+                                  transition={{ duration: 0.45, ease: 'easeOut' }}
+                                  className="py-2.5 flex items-center justify-between gap-3"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 text-[11px] text-[#666666] truncate">
+                                      {isLive && (
+                                        <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                                          En vivo
+                                        </span>
+                                      )}
+                                      {leg.status === 'pending' && (
+                                        <span className="text-[#888888] shrink-0">Por iniciar</span>
+                                      )}
+                                      {isWon && (
+                                        <span className="text-[#10B981] font-medium shrink-0">
+                                          Cumplida
+                                        </span>
+                                      )}
+                                      {isLost && (
+                                        <span className="text-[#EF4444] font-medium shrink-0">
+                                          Perdida
+                                        </span>
+                                      )}
+                                      {isVoid && (
+                                        <span className="text-[#888888] shrink-0">Nula</span>
+                                      )}
+                                      <span>·</span>
+                                      <span className="truncate">{leg.match_name}</span>
+                                    </div>
+
+                                    <p
+                                      className={`mt-0.5 text-sm font-medium ${
+                                        isWon
+                                          ? 'text-[#10B981]'
+                                          : isLost
+                                            ? 'text-[#EF4444]'
+                                            : isVoid
+                                              ? 'text-[#888888] line-through'
+                                              : 'text-[#111111]'
+                                      }`}
+                                    >
+                                      {leg.player_name ? `${leg.player_name} · ` : ''}
+                                      {leg.market_type}{' '}
+                                      {leg.operator === '='
+                                        ? ''
+                                        : `${leg.operator} ${leg.target_value}`}
+                                    </p>
+                                  </div>
+
+                                  <div className="flex items-center gap-2.5 shrink-0">
+                                    {!isWon && !isVoid && !isLost && (
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          title="Marcar selección como cumplida"
+                                          aria-label={`Marcar ${leg.player_name || leg.match_name} como cumplida`}
+                                          onClick={() => handleLegWonClick(bet.id, leg.id)}
+                                          className="p-1 rounded border border-[#EAEAEA] text-[#666666] hover:border-[#10B981] hover:text-[#10B981] transition-colors"
+                                        >
+                                          <Check className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => onVoidLeg(bet.id, leg.id)}
+                                          className="text-[11px] text-[#888888] hover:text-[#111111]"
+                                        >
+                                          Nula
+                                        </button>
+                                      </div>
+                                    )}
+                                    <span className="text-sm tabular-nums font-semibold">
+                                      {formatOdds(leg.leg_odds)}
+                                    </span>
+                                  </div>
+                                </motion.li>
+                              );
+                            })}
+                          </ul>
+
+                          {showingCashout && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <input
+                                type="number"
+                                value={cashoutInput}
+                                onChange={(e) => setCashoutInput(e.target.value)}
+                                aria-label="Monto Cash Out"
+                                className="w-32 border-b border-[#111111] py-1 text-sm tabular-nums outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                onClick={() => handleConfirmCashOut(bet)}
+                                className="text-xs font-medium text-[#111111] underline underline-offset-4"
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCashoutPromptId(null)}
+                                className="text-xs text-[#888888]"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between pt-1 text-xs border-t border-[#EAEAEA]">
+                            <div className="flex items-center gap-4 pt-2">
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                onClick={() => openCashOutPrompt(bet)}
+                                className="font-medium text-[#111111] underline underline-offset-4 disabled:opacity-40"
+                              >
+                                Cash Out
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isProcessing}
+                                onClick={() => handleWinClick(bet)}
+                                className="font-medium text-[#10B981] disabled:opacity-40"
+                              >
+                                Cerrar ganado
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onEditBet(bet)}
+                                className="text-[#666666] hover:text-[#111111]"
+                              >
+                                Editar
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleShare(bet)}
+                              aria-label="Compartir ticket"
+                              className="inline-flex items-center gap-1 pt-2 text-[#666666] hover:text-[#111111]"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>Compartir</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </motion.article>
                   );
                 })}
