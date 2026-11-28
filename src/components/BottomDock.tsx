@@ -45,7 +45,7 @@ export function BottomDock({
         {/* Black capsule dock: 4 icons only, no text labels */}
         <nav
           aria-label="Navegación principal"
-          className="pointer-events-auto flex items-center bg-[#111111] text-white rounded-full px-3 py-2 shadow-lg"
+          className="pointer-events-auto flex items-center bg-[#111111] text-white rounded-full px-3 py-2 shadow-lg border border-white/15"
         >
           {TABS.map(({ key, label, Icon }) => {
             const isActive = activeTab === key;
@@ -121,7 +121,7 @@ export function BottomDock({
             aria-label="Acciones rápidas"
             aria-expanded={fabOpen}
             onClick={() => setFabOpen((v) => !v)}
-            className="w-13 h-13 rounded-full bg-[#111111] text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+            className="w-13 h-13 rounded-full bg-[#111111] text-white flex items-center justify-center shadow-lg border border-white/15 active:scale-95 transition-transform"
           >
             <motion.div
               animate={{ rotate: fabOpen ? 45 : 0 }}

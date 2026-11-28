@@ -44,10 +44,10 @@ export function WalletView({
       <div
         {...bindBalanceGestures()}
         onDoubleClick={onTogglePrivacy}
-        className="border-b border-[#EAEAEA] pb-6 select-none cursor-pointer"
+        className="border-b border-[var(--cota-border)] pb-6 select-none cursor-pointer"
         title="Doble toque o mantener presionado para ocultar"
       >
-        <p className="text-xs text-[#666666]">Saldo disponible</p>
+        <p className="text-xs text-[var(--cota-muted)]">Saldo disponible</p>
         <div className="mt-1.5 text-4xl font-semibold tabular-nums tracking-tight">
           {privacyMode ? (
             <span>••••••</span>
@@ -55,7 +55,7 @@ export function WalletView({
             <NumberFlow value={Math.round(summary.available_balance)} locales="es-CO" />
           )}
         </div>
-        <div className="mt-4 flex items-center justify-between text-xs text-[#666666]">
+        <div className="mt-4 flex items-center justify-between text-xs text-[var(--cota-muted)]">
           <span>Balance del año</span>
           <span
             className={`font-semibold tabular-nums ${
@@ -63,7 +63,7 @@ export function WalletView({
                 ? 'text-[#10B981]'
                 : summary.year_balance < 0
                   ? 'text-[#EF4444]'
-                  : 'text-[#111111]'
+                  : 'text-[var(--cota-ink)]'
             }`}
           >
             {formatSignedAmount(summary.year_balance, privacyMode)}
@@ -73,16 +73,16 @@ export function WalletView({
 
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-medium text-[#666666]">Saldo por casa</h2>
+          <h2 className="text-xs font-medium text-[var(--cota-muted)]">Saldo por casa</h2>
           <button
             type="button"
             onClick={onOpenMoveMoney}
-            className="text-xs font-medium text-[#111111] underline underline-offset-4"
+            className="text-xs font-medium text-[var(--cota-ink)] underline underline-offset-4"
           >
             Mover dinero
           </button>
         </div>
-        <ul className="divide-y divide-[#EAEAEA] border-t border-b border-[#EAEAEA]">
+        <ul className="divide-y divide-[var(--cota-border)] border-t border-b border-[var(--cota-border)]">
           {summary.by_bookmaker
             .filter((b) => b.is_active)
             .map((bk) => (
@@ -96,28 +96,28 @@ export function WalletView({
         </ul>
       </div>
 
-      <ul className="divide-y divide-[#EAEAEA] border-t border-b border-[#EAEAEA]">
+      <ul className="divide-y divide-[var(--cota-border)] border-t border-b border-[var(--cota-border)]">
         <li className="py-3.5 flex items-center justify-between text-sm">
-          <span className="text-[#666666]">Depósitos desde enero</span>
+          <span className="text-[var(--cota-muted)]">Depósitos desde enero</span>
           <span className="tabular-nums font-medium">
             {formatAmount(summary.deposits, privacyMode)}
           </span>
         </li>
         <li className="py-3.5 flex items-center justify-between text-sm">
-          <span className="text-[#666666]">Retiros desde enero</span>
+          <span className="text-[var(--cota-muted)]">Retiros desde enero</span>
           <span className="tabular-nums font-medium">
             {formatAmount(summary.withdrawals, privacyMode)}
           </span>
         </li>
         <li className="py-3.5 flex items-center justify-between text-sm">
-          <span className="text-[#666666]">Flujo neto en juego</span>
+          <span className="text-[var(--cota-muted)]">Flujo neto en juego</span>
           <span
             className={`tabular-nums font-semibold ${
               summary.net_in_play > 0
                 ? 'text-[#10B981]'
                 : summary.net_in_play < 0
                   ? 'text-[#EF4444]'
-                  : 'text-[#111111]'
+                  : 'text-[var(--cota-ink)]'
             }`}
           >
             {formatSignedAmount(summary.net_in_play, privacyMode)}
