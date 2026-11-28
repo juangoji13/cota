@@ -1,5 +1,5 @@
 import NumberFlow from '@number-flow/react';
-import { Check, ChevronDown, ChevronUp, Share2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, MoreHorizontal, Share2 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -41,6 +41,8 @@ export function LiveView({
   const [justWonLegIds, setJustWonLegIds] = useState<Set<string>>(() => new Set());
   const [collapsedBetIds, setCollapsedBetIds] = useState<Set<string>>(() => new Set());
   const [liveOnlyFilter, setLiveOnlyFilter] = useState<'all' | 'live'>('all');
+  const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
+  const [menuBetId, setMenuBetId] = useState<string | null>(null);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -75,6 +77,7 @@ export function LiveView({
   }
 
   function openCashOutPrompt(bet: Bet) {
+    setMenuBetId(null);
     setCashoutPromptId(bet.id);
     setCashoutInput(String(Math.round(bet.stake * 1.45)));
   }
@@ -100,6 +103,7 @@ export function LiveView({
 
   function handleWinClick(bet: Bet) {
     if (processingBetId) return;
+    setMenuBetId(null);
     setProcessingBetId(bet.id);
     setRecoilingBetId(bet.id);
     triggerEditorialConfetti();
@@ -114,6 +118,7 @@ export function LiveView({
 
   function handleLegWonClick(betId: string, legId: string) {
     setJustWonLegIds((prev) => new Set(prev).add(legId));
+    setSelectedLegId(null);
     onMarkLegWon(betId, legId);
   }
 
@@ -198,6 +203,7 @@ export function LiveView({
                   const isProcessing = processingBetId === bet.id;
                   const showingCashout = cashoutPromptId === bet.id;
                   const isCollapsed = collapsedBetIds.has(bet.id);
+                  const menuOpen = menuBetId === bet.id;
 
                   const wonLegsCount = bet.legs.filter((l) => l.status === 'won').length;
                   const liveLegsCount = bet.legs.filter((l) => l.status === 'live').length;
@@ -290,86 +296,126 @@ export function LiveView({
                               const isVoid = leg.status === 'void';
                               const shouldFlip =
                                 justWonLegIds.has(leg.id) && isWon && !prefersReduced;
+                              const isSelected = selectedLegId === leg.id;
+                              const legPct =
+                                leg.operator !== '=' && leg.target_value > 0
+                                  ? Math.min(100, Math.round((leg.current_value / leg.target_value) * 100))
+                                  : isWon
+                                    ? 100
+                                    : 0;
 
                               return (
                                 <motion.li
                                   key={leg.id}
                                   animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
                                   transition={{ duration: 0.45, ease: 'easeOut' }}
-                                  className="py-2.5 flex items-center justify-between gap-3"
+                                  className="py-2.5"
                                 >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 text-[11px] text-[#666666] truncate">
-                                      {isLive && (
-                                        <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
-                                          En vivo
-                                        </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSelectedLegId((cur) => (cur === leg.id ? null : leg.id))
+                                    }
+                                    className="w-full text-left flex items-center justify-between gap-3"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 text-[11px] text-[#666666] truncate">
+                                        {isLive && (
+                                          <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                                            En vivo
+                                          </span>
+                                        )}
+                                        {leg.status === 'pending' && (
+                                          <span className="text-[#888888] shrink-0">Por iniciar</span>
+                                        )}
+                                        {isWon && (
+                                          <span className="text-[#10B981] font-medium shrink-0">
+                                            Cumplida
+                                          </span>
+                                        )}
+                                        {isLost && (
+                                          <span className="text-[#EF4444] font-medium shrink-0">
+                                            Perdida
+                                          </span>
+                                        )}
+                                        {isVoid && (
+                                          <span className="text-[#888888] shrink-0">Nula</span>
+                                        )}
+                                        <span>·</span>
+                                        <span className="truncate">{leg.match_name}</span>
+                                      </div>
+
+                                      <p
+                                        className={`mt-0.5 text-sm font-medium ${
+                                          isWon
+                                            ? 'text-[#10B981]'
+                                            : isLost
+                                              ? 'text-[#EF4444]'
+                                              : isVoid
+                                                ? 'text-[#888888] line-through'
+                                                : 'text-[#111111]'
+                                        }`}
+                                      >
+                                        {leg.player_name ? `${leg.player_name} · ` : ''}
+                                        {leg.market_type}{' '}
+                                        {leg.operator === '='
+                                          ? ''
+                                          : `${leg.operator} ${leg.target_value}`}
+                                      </p>
+
+                                      {/* Achievement / stat progress bar */}
+                                      {leg.operator !== '=' ? (
+                                        <div className="mt-1.5 flex items-center gap-2 max-w-[220px]">
+                                          <div className="flex-1 h-1 bg-[#F5F5F5] rounded-full overflow-hidden">
+                                            <div
+                                              className={`h-full transition-all duration-300 ${
+                                                isWon ? 'bg-[#10B981]' : 'bg-[#111111]'
+                                              }`}
+                                              style={{ width: `${legPct}%` }}
+                                            />
+                                          </div>
+                                          <span className="text-[11px] text-[#666666] tabular-nums">
+                                            {leg.current_value} / {leg.target_value}
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <p className="mt-0.5 text-[11px] text-[#888888]">
+                                          {isWon
+                                            ? 'Logro cumplido'
+                                            : isLive
+                                              ? 'En disputa'
+                                              : 'Esperando inicio'}
+                                        </p>
                                       )}
-                                      {leg.status === 'pending' && (
-                                        <span className="text-[#888888] shrink-0">Por iniciar</span>
-                                      )}
-                                      {isWon && (
-                                        <span className="text-[#10B981] font-medium shrink-0">
-                                          Cumplida
-                                        </span>
-                                      )}
-                                      {isLost && (
-                                        <span className="text-[#EF4444] font-medium shrink-0">
-                                          Perdida
-                                        </span>
-                                      )}
-                                      {isVoid && (
-                                        <span className="text-[#888888] shrink-0">Nula</span>
-                                      )}
-                                      <span>·</span>
-                                      <span className="truncate">{leg.match_name}</span>
                                     </div>
 
-                                    <p
-                                      className={`mt-0.5 text-sm font-medium ${
-                                        isWon
-                                          ? 'text-[#10B981]'
-                                          : isLost
-                                            ? 'text-[#EF4444]'
-                                            : isVoid
-                                              ? 'text-[#888888] line-through'
-                                              : 'text-[#111111]'
-                                      }`}
-                                    >
-                                      {leg.player_name ? `${leg.player_name} · ` : ''}
-                                      {leg.market_type}{' '}
-                                      {leg.operator === '='
-                                        ? ''
-                                        : `${leg.operator} ${leg.target_value}`}
-                                    </p>
-                                  </div>
-
-                                  <div className="flex items-center gap-2.5 shrink-0">
-                                    {!isWon && !isVoid && !isLost && (
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          title="Marcar selección como cumplida"
-                                          aria-label={`Marcar ${leg.player_name || leg.match_name} como cumplida`}
-                                          onClick={() => handleLegWonClick(bet.id, leg.id)}
-                                          className="p-1 rounded border border-[#EAEAEA] text-[#666666] hover:border-[#10B981] hover:text-[#10B981] transition-colors"
-                                        >
-                                          <Check className="w-3 h-3" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => onVoidLeg(bet.id, leg.id)}
-                                          className="text-[11px] text-[#888888] hover:text-[#111111]"
-                                        >
-                                          Nula
-                                        </button>
-                                      </div>
-                                    )}
-                                    <span className="text-sm tabular-nums font-semibold">
+                                    <span className="text-sm tabular-nums font-semibold shrink-0">
                                       {formatOdds(leg.leg_odds)}
                                     </span>
-                                  </div>
+                                  </button>
+
+                                  {isSelected && !isWon && !isVoid && !isLost && (
+                                    <div className="mt-2 pt-2 border-t border-[#F5F5F5] flex items-center gap-4 text-xs">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleLegWonClick(bet.id, leg.id)}
+                                        className="font-medium text-[#10B981]"
+                                      >
+                                        Marcar cumplida
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedLegId(null);
+                                          onVoidLeg(bet.id, leg.id);
+                                        }}
+                                        className="text-[#888888] hover:text-[#111111]"
+                                      >
+                                        Marcar nula
+                                      </button>
+                                    </div>
+                                  )}
                                 </motion.li>
                               );
                             })}
@@ -402,41 +448,60 @@ export function LiveView({
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between pt-1 text-xs border-t border-[#EAEAEA]">
-                            <div className="flex items-center gap-4 pt-2">
+                          {/* Clean editorial action footer */}
+                          <div className="pt-2 border-t border-[#EAEAEA] flex items-center justify-between">
+                            <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={isProcessing}
                                 onClick={() => openCashOutPrompt(bet)}
-                                className="font-medium text-[#111111] underline underline-offset-4 disabled:opacity-40"
+                                className="px-3.5 py-1.5 text-xs font-medium border border-[#EAEAEA] rounded-full text-[#111111] hover:border-[#111111] transition-colors disabled:opacity-40"
                               >
                                 Cash Out
                               </button>
                               <button
                                 type="button"
-                                disabled={isProcessing}
-                                onClick={() => handleWinClick(bet)}
-                                className="font-medium text-[#10B981] disabled:opacity-40"
+                                onClick={() => handleShare(bet)}
+                                aria-label="Compartir ticket"
+                                className="p-1.5 text-[#666666] hover:text-[#111111] transition-colors"
                               >
-                                Cerrar ganado
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onEditBet(bet)}
-                                className="text-[#666666] hover:text-[#111111]"
-                              >
-                                Editar
+                                <Share2 className="w-4 h-4" />
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleShare(bet)}
-                              aria-label="Compartir ticket"
-                              className="inline-flex items-center gap-1 pt-2 text-[#666666] hover:text-[#111111]"
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                              <span>Compartir</span>
-                            </button>
+
+                            <div className="relative">
+                              <button
+                                type="button"
+                                aria-label="Más opciones del ticket"
+                                onClick={() => setMenuBetId((cur) => (cur === bet.id ? null : bet.id))}
+                                className="p-1.5 text-[#666666] hover:text-[#111111] transition-colors"
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </button>
+
+                              {menuOpen && (
+                                <div className="absolute right-0 bottom-8 z-20 bg-white border border-[#EAEAEA] rounded-xl shadow-md py-1.5 min-w-[148px] text-xs">
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleWinClick(bet)}
+                                    className="w-full text-left px-3.5 py-2 font-medium text-[#10B981] hover:bg-[#F5F5F5]"
+                                  >
+                                    Cerrar ganado
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setMenuBetId(null);
+                                      onEditBet(bet);
+                                    }}
+                                    className="w-full text-left px-3.5 py-2 text-[#111111] hover:bg-[#F5F5F5]"
+                                  >
+                                    Editar ticket
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </>
                       )}
