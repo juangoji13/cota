@@ -18,7 +18,11 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!isSupabaseConfigured || !supabase) {
-      onAuthenticated();
+      if (import.meta.env.DEV) {
+        onAuthenticated();
+      } else {
+        toast.error('Servicio de autenticación no configurado');
+      }
       return;
     }
 
@@ -155,7 +159,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
         </form>
       </div>
 
-      {!isSupabaseConfigured && (
+      {import.meta.env.DEV && !isSupabaseConfigured && (
         <div className="pt-8 border-t border-[#EAEAEA]">
           <button
             type="button"
