@@ -131,7 +131,7 @@ export function LiveView({
   return (
     <section className="space-y-4">
       {/* Sticky plain typographic bookmaker filter — ZERO pills or filled chips */}
-      <div className="sticky top-0 z-10 bg-white flex items-center gap-6 border-b border-[#EAEAEA] pt-3 pb-2.5">
+      <div className="sticky top-0 z-10 bg-[var(--cota-bg)] flex items-center gap-6 border-b border-[var(--cota-border)] pt-3 pb-2.5">
         {bookmakerFilters.map((name) => {
           const active = selectedBookmaker === name;
           return (
@@ -141,8 +141,8 @@ export function LiveView({
               onClick={() => onSelectBookmaker(name)}
               className={`text-sm whitespace-nowrap transition-colors ${
                 active
-                  ? 'font-semibold text-[#111111] underline underline-offset-8 decoration-2'
-                  : 'text-[#888888] hover:text-[#111111]'
+                  ? 'font-semibold text-[var(--cota-ink)] underline underline-offset-8 decoration-2'
+                  : 'text-[var(--cota-subtle)] hover:text-[var(--cota-ink)]'
               }`}
             >
               {name}
@@ -162,10 +162,10 @@ export function LiveView({
             transition={{ duration: 0.24, ease: 'easeOut' }}
             className="space-y-4"
           >
-            {/* Subtle editorial summary surface (#F5F5F5) */}
-            <div className="bg-[#F5F5F5] rounded-2xl px-4 py-3.5 flex items-baseline justify-between">
+            {/* Subtle editorial summary surface */}
+            <div className="bg-[var(--cota-surface)] rounded-2xl px-4 py-3.5 flex items-baseline justify-between">
               <div>
-                <p className="text-xs text-[#666666]">Retorno potencial en juego</p>
+                <p className="text-xs text-[var(--cota-muted)]">Retorno potencial en juego</p>
                 <div className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">
                   {privacyMode ? (
                     <span>••••••</span>
@@ -174,7 +174,7 @@ export function LiveView({
                   )}
                 </div>
               </div>
-              <span className="text-xs font-medium text-[#666666] tabular-nums">
+              <span className="text-xs font-medium text-[var(--cota-muted)] tabular-nums">
                 {activeBets.length} {activeBets.length === 1 ? 'ticket' : 'tickets'}
               </span>
             </div>
@@ -307,19 +307,21 @@ export function LiveView({
                                     className="w-full text-left flex items-center justify-between gap-3"
                                   >
                                     <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5 text-[11px] text-[#666666] truncate">
+                                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--cota-muted)] truncate">
                                         {isLive && (
                                           <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
                                             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
-                                            En vivo
+                                            {leg.match_clock || 'En vivo'}
                                           </span>
                                         )}
                                         {leg.status === 'pending' && (
-                                          <span className="text-[#888888] shrink-0">Por iniciar</span>
+                                          <span className="text-[var(--cota-subtle)] shrink-0">
+                                            {leg.match_clock || 'Por iniciar'}
+                                          </span>
                                         )}
                                         {isWon && (
                                           <span className="text-[#10B981] font-medium shrink-0">
-                                            Cumplida
+                                            Cumplida{leg.match_clock ? ` · ${leg.match_clock}` : ''}
                                           </span>
                                         )}
                                         {isLost && (
@@ -328,7 +330,7 @@ export function LiveView({
                                           </span>
                                         )}
                                         {isVoid && (
-                                          <span className="text-[#888888] shrink-0">Nula</span>
+                                          <span className="text-[var(--cota-subtle)] shrink-0">Nula</span>
                                         )}
                                         <span>·</span>
                                         <span className="truncate">{leg.match_name}</span>
@@ -341,8 +343,8 @@ export function LiveView({
                                             : isLost
                                               ? 'text-[#EF4444]'
                                               : isVoid
-                                                ? 'text-[#888888] line-through'
-                                                : 'text-[#111111]'
+                                                ? 'text-[var(--cota-subtle)] line-through'
+                                                : 'text-[var(--cota-ink)]'
                                         }`}
                                       >
                                         {leg.player_name ? `${leg.player_name} · ` : ''}
@@ -352,28 +354,31 @@ export function LiveView({
                                           : `${leg.operator} ${leg.target_value}`}
                                       </p>
 
-                                      {/* Achievement / stat progress bar */}
+                                      {/* Achievement / stat progress bar or live score */}
                                       {leg.operator !== '=' ? (
-                                        <div className="mt-1.5 flex items-center gap-2 max-w-[220px]">
-                                          <div className="flex-1 h-1 bg-[#F5F5F5] rounded-full overflow-hidden">
+                                        <div className="mt-1.5 flex items-center gap-2 max-w-[240px]">
+                                          <div className="flex-1 h-1 bg-[var(--cota-surface)] rounded-full overflow-hidden">
                                             <div
                                               className={`h-full transition-all duration-300 ${
-                                                isWon ? 'bg-[#10B981]' : 'bg-[#111111]'
+                                                isWon ? 'bg-[#10B981]' : 'bg-[var(--cota-ink)]'
                                               }`}
                                               style={{ width: `${legPct}%` }}
                                             />
                                           </div>
-                                          <span className="text-[11px] text-[#666666] tabular-nums">
+                                          <span className="text-[11px] text-[var(--cota-muted)] tabular-nums shrink-0">
                                             {leg.current_value} / {leg.target_value}
+                                            {leg.match_score ? ` · ${leg.match_score}` : ''}
                                           </span>
                                         </div>
                                       ) : (
-                                        <p className="mt-0.5 text-[11px] text-[#888888]">
-                                          {isWon
-                                            ? 'Logro cumplido'
-                                            : isLive
-                                              ? 'En disputa'
-                                              : 'Esperando inicio'}
+                                        <p className="mt-0.5 text-[11px] text-[var(--cota-muted)] tabular-nums">
+                                          {leg.match_score
+                                            ? leg.match_score
+                                            : isWon
+                                              ? 'Logro cumplido'
+                                              : isLive
+                                                ? 'En disputa'
+                                                : 'Esperando inicio'}
                                         </p>
                                       )}
                                     </div>

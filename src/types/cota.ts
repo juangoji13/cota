@@ -29,6 +29,8 @@ export interface BetLeg {
   current_value: number;
   leg_odds: number;
   status: LegStatus;
+  match_clock?: string | null;
+  match_score?: string | null;
   notified_at?: string | null;
 }
 

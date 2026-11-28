@@ -103,17 +103,17 @@ describe('Live Worker & Web Push (Gate 3)', () => {
 
     const updates = await runLiveCycle(legs, mockFetch as unknown as typeof fetch);
     expect(updates).toHaveLength(2);
-    expect(updates[0]).toEqual({
+    expect(updates[0]).toMatchObject({
       legId: 'leg-1',
-      matchExternalId: undefined,
       currentValue: 31,
       newStatus: 'won',
+      matchScore: 'MAV 95 - LAK 98',
     });
-    expect(updates[1]).toEqual({
+    expect(updates[1]).toMatchObject({
       legId: 'leg-2',
-      matchExternalId: undefined,
       currentValue: 1,
       newStatus: 'live',
+      matchScore: 'LIV 1 - ARS 1',
     });
   });
 
@@ -224,8 +224,8 @@ describe('Live Worker & Web Push (Gate 3)', () => {
       mockFetch as unknown as typeof fetch
     );
 
-    expect(updates).toEqual([
-      { legId: 'leg-accent', matchExternalId: undefined, currentValue: 28, newStatus: 'lost' },
+    expect(updates).toMatchObject([
+      { legId: 'leg-accent', currentValue: 28, newStatus: 'lost' },
     ]);
   });
 
@@ -283,8 +283,8 @@ describe('Live Worker & Web Push (Gate 3)', () => {
       mockFetch as unknown as typeof fetch
     );
 
-    expect(updates).toEqual([
-      { legId: 'leg-corners', matchExternalId: undefined, currentValue: 11, newStatus: 'won' },
+    expect(updates).toMatchObject([
+      { legId: 'leg-corners', currentValue: 11, newStatus: 'won' },
     ]);
   });
 });
