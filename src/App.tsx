@@ -349,7 +349,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-dvh bg-white text-[#111111] perspective-1200 overflow-x-hidden">
+    <div className="h-dvh bg-white text-[#111111] perspective-1200 overflow-hidden flex flex-col">
       <Toaster position="top-center" />
 
       {/* 180° Full-App 3D Flip for Cara B Settings */}
@@ -358,16 +358,16 @@ export function App() {
         transition={
           prefersReduced ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 26 }
         }
-        className="preserve-3d relative min-h-dvh"
+        className="preserve-3d relative flex-1 min-h-0 flex flex-col"
       >
         {/* Front Face */}
         <div
           aria-hidden={isSettingsFlipped}
-          className={`backface-hidden min-h-dvh pb-28 ${
+          className={`backface-hidden flex-1 min-h-0 flex flex-col ${
             isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
         >
-          <header className="max-w-md mx-auto px-5 pt-6 pb-4 flex items-center justify-between border-b border-[#EAEAEA]">
+          <header className="w-full max-w-md mx-auto px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[#EAEAEA] shrink-0 bg-white">
             <CotaLogo />
             <button
               type="button"
@@ -383,8 +383,8 @@ export function App() {
             </button>
           </header>
 
-          {/* 3D Cube Turn between Dock Tabs */}
-          <main className="max-w-md mx-auto px-5 py-6 perspective-1200">
+          {/* 3D Cube Turn between Dock Tabs — internal scroll so BottomDock never leaves viewport */}
+          <main className="w-full max-w-md mx-auto px-5 py-4 pb-28 flex-1 min-h-0 overflow-y-auto perspective-1200">
             <AnimatePresence mode="wait" custom={tabDirection}>
               <motion.div
                 key={activeTab}
