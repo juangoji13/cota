@@ -61,7 +61,11 @@ export function ScannerDrawer({
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || 'Escáner IA no disponible');
+        const msg =
+          typeof errBody.error === 'string' && !errBody.error.trim().startsWith('[')
+            ? errBody.error
+            : 'No pudimos leer la captura con claridad. Intenta con otra imagen.';
+        throw new Error(msg);
       }
 
       const data = (await res.json()) as ScannedTicket;
