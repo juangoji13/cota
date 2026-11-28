@@ -65,6 +65,9 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.backgroundColor = darkMode ? '#0B0B0C' : '#FFFFFF';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', darkMode ? '#0B0B0C' : '#FFFFFF');
     try {
       window.localStorage.setItem('cota:dark-mode:v1', darkMode ? '1' : '0');
     } catch {
@@ -81,6 +84,7 @@ export function App() {
   const [manualOpen, setManualOpen] = useState(false);
   const [moveMoneyOpen, setMoveMoneyOpen] = useState(false);
   const [editingBet, setEditingBet] = useState<Bet | null>(null);
+  const [liveCountdown, setLiveCountdown] = useState(15);
 
   useEffect(() => {
     saveLocalAppState({ bookmakers, bets, transactions, privacyMode });
@@ -119,6 +123,27 @@ export function App() {
         .catch(() => {});
     }
   }, [authenticated, refreshFromBackend]);
+
+  const hasActiveBets = useMemo(
+    () => bets.some((b) => b.status === 'live' || b.status === 'pending'),
+    [bets]
+  );
+
+  useEffect(() => {
+    if (!authenticated || !hasActiveBets) return;
+    const id = window.setInterval(() => {
+      setLiveCountdown((c) => {
+        if (c <= 1) {
+          if (isSupabaseConfigured) {
+            refreshFromBackend();
+          }
+          return 15;
+        }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [authenticated, hasActiveBets, refreshFromBackend]);
 
   useRealtimeBets(refreshFromBackend);
 
@@ -430,18 +455,26 @@ export function App() {
         >
           <header className="w-full max-w-md mx-auto px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[var(--cota-border)] shrink-0 bg-[var(--cota-bg)]">
             <CotaLogo />
-            <button
-              type="button"
-              onClick={() => setPrivacyMode((v) => !v)}
-              aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
-              className="p-1.5 text-[var(--cota-ink)] hover:opacity-70 transition-opacity"
-            >
-              {privacyMode ? (
-                <EyeOff className="w-4 h-4 stroke-[1.8]" />
-              ) : (
-                <Eye className="w-4 h-4 stroke-[1.8]" />
+            <div className="flex items-center gap-3">
+              {hasActiveBets && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--cota-subtle)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                  {liveCountdown}s
+                </span>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={() => setPrivacyMode((v) => !v)}
+                aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
+                className="p-1.5 text-[var(--cota-ink)] hover:opacity-70 transition-opacity"
+              >
+                {privacyMode ? (
+                  <EyeOff className="w-4 h-4 stroke-[1.8]" />
+                ) : (
+                  <Eye className="w-4 h-4 stroke-[1.8]" />
+                )}
+              </button>
+            </div>
           </header>
 
           {/* 3D Cube Turn between Dock Tabs — internal scroll so BottomDock never leaves viewport */}

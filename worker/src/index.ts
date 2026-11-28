@@ -290,7 +290,7 @@ async function executeWorkerCycle() {
 }
 
 const port = Number(process.env.WORKER_PORT || 8787);
-const pollIntervalMs = Math.max(40_000, Number(process.env.LIVE_POLL_INTERVAL_MS || 45_000));
+const pollIntervalMs = Math.max(15_000, Number(process.env.LIVE_POLL_INTERVAL_MS || 15_000));
 
 if (process.env.NODE_ENV !== 'test') {
   app.listen(port, () => {
