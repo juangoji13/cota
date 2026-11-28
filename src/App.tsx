@@ -41,19 +41,11 @@ import { SharedBetPage } from './pages/SharedBetPage';
 import type { Bet, Bookmaker, WalletTransaction } from './types/cota';
 
 const TAB_ORDER: TabKey[] = ['live', 'history', 'wallet', 'profile'];
-const LOCAL_SESSION_KEY = 'cota:local-session:v1';
 
 export function App() {
   const prefersReduced = useReducedMotion();
   const [pathname, setPathname] = useState(() => window.location.pathname);
-  const [authenticated, setAuthenticated] = useState(() => {
-    if (isSupabaseConfigured) return false;
-    try {
-      return window.localStorage.getItem(LOCAL_SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [authenticated, setAuthenticated] = useState(false);
 
   const initial = useMemo(() => loadLocalAppState(), []);
   const [activeTab, setActiveTab] = useState<TabKey>('live');
@@ -85,11 +77,10 @@ export function App() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setAuthenticated(Boolean(data.session));
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthenticated(Boolean(session));
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setAuthenticated(false);
+      }
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -179,7 +170,15 @@ export function App() {
     if (newTxs.length > 0) {
       setTransactions((prev) => [...newTxs, ...prev]);
     }
-    placeBetRemote(newBet).catch(() => {});
+    placeBetRemote(newBet)
+      .then((remoteId) => {
+        if (remoteId) {
+          refreshFromBackend();
+        }
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error guardando ticket en Supabase');
+      });
   }
 
   function handleSaveEditBet(updated: Bet, stakeDelta: number) {
@@ -380,18 +379,7 @@ export function App() {
     return (
       <>
         <Toaster position="top-center" />
-        <AuthPage
-          onAuthenticated={() => {
-            if (!isSupabaseConfigured) {
-              try {
-                window.localStorage.setItem(LOCAL_SESSION_KEY, '1');
-              } catch {
-                // Ignore
-              }
-            }
-            setAuthenticated(true);
-          }}
-        />
+        <AuthPage onAuthenticated={() => setAuthenticated(true)} />
       </>
     );
   }
@@ -521,11 +509,6 @@ export function App() {
             }}
             onSignOut={async () => {
               if (supabase) await supabase.auth.signOut();
-              try {
-                window.localStorage.removeItem(LOCAL_SESSION_KEY);
-              } catch {
-                // Ignore
-              }
               setIsSettingsFlipped(false);
               setAuthenticated(false);
             }}

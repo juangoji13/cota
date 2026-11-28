@@ -91,6 +91,10 @@ export function ScannerDrawer({
   function handleConfirmSave() {
     if (!draft) return;
     const bookmaker = bookmakers.find((b) => b.name === draft.bookmaker) ?? bookmakers[0];
+    if (!bookmaker) {
+      toast.error('No se encontraron casas de apuestas activas. Recarga la app.');
+      return;
+    }
     const betId = `bet-${Date.now()}`;
     const potential = calculatePotentialPayout(draft.stake, draft.total_odds, draft.is_freebet);
 
