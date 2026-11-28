@@ -54,7 +54,23 @@ export function App() {
   const [isSettingsFlipped, setIsSettingsFlipped] = useState(false);
 
   const [privacyMode, setPrivacyMode] = useState(initial.privacyMode);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return window.localStorage.getItem('cota:dark-mode:v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [selectedBookmaker, setSelectedBookmaker] = useState('Todas');
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      window.localStorage.setItem('cota:dark-mode:v1', darkMode ? '1' : '0');
+    } catch {
+      // Ignore
+    }
+  }, [darkMode]);
   const [walletImpactKey, setWalletImpactKey] = useState(0);
 
   const [bookmakers, setBookmakers] = useState<Bookmaker[]>(initial.bookmakers);
@@ -394,7 +410,7 @@ export function App() {
   }
 
   return (
-    <div className="h-dvh bg-white text-[#111111] perspective-1200 overflow-hidden flex flex-col">
+    <div className="h-dvh bg-[var(--cota-bg)] text-[var(--cota-ink)] perspective-1200 overflow-hidden flex flex-col">
       <Toaster position="top-center" />
 
       {/* 180° Full-App 3D Flip for Cara B Settings */}
@@ -412,13 +428,13 @@ export function App() {
             isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
         >
-          <header className="w-full max-w-md mx-auto px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[#EAEAEA] shrink-0 bg-white">
+          <header className="w-full max-w-md mx-auto px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[var(--cota-border)] shrink-0 bg-[var(--cota-bg)]">
             <CotaLogo />
             <button
               type="button"
               onClick={() => setPrivacyMode((v) => !v)}
               aria-label={privacyMode ? 'Mostrar montos' : 'Ocultar montos'}
-              className="p-1.5 text-[#111111] hover:opacity-70 transition-opacity"
+              className="p-1.5 text-[var(--cota-ink)] hover:opacity-70 transition-opacity"
             >
               {privacyMode ? (
                 <EyeOff className="w-4 h-4 stroke-[1.8]" />
@@ -502,11 +518,13 @@ export function App() {
           <SettingsBackFace
             bookmakers={bookmakers}
             privacyDefault={privacyMode}
+            darkMode={darkMode}
             onTogglePrivacyDefault={() => {
               const next = !privacyMode;
               setPrivacyMode(next);
               updatePrivacyRemote(next).catch(() => {});
             }}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
             onToggleBookmaker={(id) => {
               const target = bookmakers.find((b) => b.id === id);
               if (!target) return;

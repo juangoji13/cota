@@ -19,7 +19,9 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 interface SettingsBackFaceProps {
   bookmakers: Bookmaker[];
   privacyDefault: boolean;
+  darkMode: boolean;
   onTogglePrivacyDefault: () => void;
+  onToggleDarkMode: () => void;
   onToggleBookmaker: (id: string) => void;
   onSignOut: () => void;
   onClose: () => void;
@@ -28,7 +30,9 @@ interface SettingsBackFaceProps {
 export function SettingsBackFace({
   bookmakers,
   privacyDefault,
+  darkMode,
   onTogglePrivacyDefault,
+  onToggleDarkMode,
   onToggleBookmaker,
   onSignOut,
   onClose,
@@ -203,6 +207,15 @@ export function SettingsBackFace({
 
           <section className="space-y-3">
             <h2 className="text-xs text-white/50">Privacidad y Seguridad</h2>
+            <label className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
+              <span>Modo oscuro</span>
+              <input
+                type="checkbox"
+                checked={darkMode}
+                onChange={onToggleDarkMode}
+                className="accent-[#10B981] w-4 h-4"
+              />
+            </label>
             <label className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
               <span>Ocultar montos por defecto</span>
               <input
