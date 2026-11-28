@@ -34,7 +34,58 @@ export function SettingsBackFace({
   onClose,
 }: SettingsBackFaceProps) {
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [faceIdEnabled, setFaceIdEnabled] = useState(() => {
+    try {
+      return Boolean(window.localStorage.getItem('cota:faceid-cred-id:v1'));
+    } catch {
+      return false;
+    }
+  });
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+
+  async function handleToggleFaceId() {
+    if (faceIdEnabled) {
+      window.localStorage.removeItem('cota:faceid-cred-id:v1');
+      setFaceIdEnabled(false);
+      toast.success('Face ID desactivado');
+      return;
+    }
+    if (typeof PublicKeyCredential === 'undefined') {
+      toast.error('Este dispositivo no soporta Face ID / WebAuthn');
+      return;
+    }
+    try {
+      const cred = (await navigator.credentials.create({
+        publicKey: {
+          challenge: crypto.getRandomValues(new Uint8Array(32)),
+          rp: { name: 'COTA', id: window.location.hostname },
+          user: {
+            id: crypto.getRandomValues(new Uint8Array(16)),
+            name: 'cota-user',
+            displayName: 'Jugador COTA',
+          },
+          pubKeyCredParams: [{ alg: -7, type: 'public-key' }],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+          },
+          timeout: 60000,
+        },
+      })) as PublicKeyCredential | null;
+
+      if (!cred) return;
+      const bytes = new Uint8Array(cred.rawId);
+      const b64url = btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      window.localStorage.setItem('cota:faceid-cred-id:v1', b64url);
+      setFaceIdEnabled(true);
+      toast.success('Face ID activado en este dispositivo');
+    } catch {
+      toast.error('No se pudo activar Face ID');
+    }
+  }
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
@@ -151,7 +202,7 @@ export function SettingsBackFace({
           </section>
 
           <section className="space-y-3">
-            <h2 className="text-xs text-white/50">Privacidad</h2>
+            <h2 className="text-xs text-white/50">Privacidad y Seguridad</h2>
             <label className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
               <span>Ocultar montos por defecto</span>
               <input
@@ -161,6 +212,18 @@ export function SettingsBackFace({
                 className="accent-[#10B981] w-4 h-4"
               />
             </label>
+            <div className="flex items-center justify-between py-3 border-b border-white/15">
+              <span className="text-sm">Desbloqueo con Face ID</span>
+              <button
+                type="button"
+                onClick={handleToggleFaceId}
+                className={`text-xs font-medium px-3 py-1.5 rounded-full ${
+                  faceIdEnabled ? 'bg-[#10B981] text-[#111111]' : 'bg-white text-[#111111]'
+                }`}
+              >
+                {faceIdEnabled ? 'Activo' : 'Activar'}
+              </button>
+            </div>
           </section>
 
           <section className="space-y-3">
