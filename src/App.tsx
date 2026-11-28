@@ -25,6 +25,7 @@ import {
   settleBetWonRemote,
   shareBetRemote,
   toggleBookmakerRemote,
+  triggerLiveWorkerCycleRemote,
   updateBetRemote,
   updateLegStatusRemote,
   updatePrivacyRemote,
@@ -97,6 +98,9 @@ export function App() {
   useEffect(() => {
     if (authenticated && isSupabaseConfigured) {
       refreshFromBackend();
+      triggerLiveWorkerCycleRemote()
+        .then(() => refreshFromBackend())
+        .catch(() => {});
     }
   }, [authenticated, refreshFromBackend]);
 
@@ -174,6 +178,11 @@ export function App() {
       .then((remoteId) => {
         if (remoteId) {
           refreshFromBackend();
+          setTimeout(() => {
+            triggerLiveWorkerCycleRemote()
+              .then(() => refreshFromBackend())
+              .catch(() => {});
+          }, 1200);
         }
       })
       .catch((err) => {
@@ -420,7 +429,7 @@ export function App() {
           </header>
 
           {/* 3D Cube Turn between Dock Tabs — internal scroll so BottomDock never leaves viewport */}
-          <main className="w-full max-w-md mx-auto px-5 py-4 pb-28 flex-1 min-h-0 overflow-y-auto perspective-1200">
+          <main className="w-full max-w-md mx-auto px-5 pb-28 flex-1 min-h-0 overflow-y-auto perspective-1200">
             <AnimatePresence mode="wait" custom={tabDirection}>
               <motion.div
                 key={activeTab}

@@ -18,7 +18,7 @@ export function ProfileView({
   const yieldRounded = Math.round(metrics.yield_pct);
 
   return (
-    <section className="space-y-8">
+    <section className="pt-4 space-y-8">
       <div className="flex items-start justify-between border-b border-[#EAEAEA] pb-5">
         <div>
           <p className="text-xs text-[#666666]">Rendimiento</p>

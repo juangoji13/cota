@@ -23,7 +23,7 @@ export function HistoryView({ bets, privacyMode }: HistoryViewProps) {
   });
 
   return (
-    <section className="space-y-6">
+    <section className="pt-4 space-y-6">
       <div className="flex items-center gap-5 border-b border-[#EAEAEA] pb-3">
         {STATUS_FILTERS.map((f) => (
           <button
