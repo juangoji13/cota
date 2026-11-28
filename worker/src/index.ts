@@ -127,6 +127,16 @@ app.post('/api/live/sync', rateLimit(30, 60_000), async (req, res) => {
   }
 });
 
+app.post('/api/live/trigger', rateLimit(20, 60_000), requireAuth, async (_req, res) => {
+  try {
+    await executeWorkerCycle();
+    res.json({ ok: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Error ejecutando ciclo en vivo';
+    res.status(500).json({ error: message });
+  }
+});
+
 app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   try {
     const parsed = PushSubscribeSchema.parse(req.body);

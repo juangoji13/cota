@@ -46,7 +46,6 @@ export function LiveView({
   const [cashoutInput, setCashoutInput] = useState('');
   const [justWonLegIds, setJustWonLegIds] = useState<Set<string>>(() => new Set());
   const [collapsedBetIds, setCollapsedBetIds] = useState<Set<string>>(() => new Set());
-  const [liveOnlyFilter, setLiveOnlyFilter] = useState<'all' | 'live'>('all');
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
   const [menuBetId, setMenuBetId] = useState<string | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -62,13 +61,7 @@ export function LiveView({
   const activeBets = bets.filter((b) => {
     const isActive = b.status === 'live' || b.status === 'pending';
     if (!isActive) return false;
-    const matchesBookmaker =
-      selectedBookmaker === 'Todas' || b.bookmaker_name === selectedBookmaker;
-    if (!matchesBookmaker) return false;
-    if (liveOnlyFilter === 'live') {
-      return b.legs.some((l) => l.status === 'live');
-    }
-    return true;
+    return selectedBookmaker === 'Todas' || b.bookmaker_name === selectedBookmaker;
   });
 
   const totalPotential = activeBets.reduce((s, b) => s + b.potential_payout, 0);
@@ -138,36 +131,24 @@ export function LiveView({
   return (
     <section className="space-y-4">
       {/* Sticky plain typographic bookmaker filter — ZERO pills or filled chips */}
-      <div className="sticky top-0 z-10 bg-white flex items-center justify-between border-b border-[#EAEAEA] pb-2.5 pt-1 gap-3">
-        <div className="flex items-center gap-4 overflow-x-auto">
-          {bookmakerFilters.map((name) => {
-            const active = selectedBookmaker === name;
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={() => onSelectBookmaker(name)}
-                className={`text-sm whitespace-nowrap transition-colors ${
-                  active
-                    ? 'font-semibold text-[#111111] underline underline-offset-8 decoration-2'
-                    : 'text-[#888888] hover:text-[#111111]'
-                }`}
-              >
-                {name}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setLiveOnlyFilter((f) => (f === 'all' ? 'live' : 'all'))}
-          className={`text-xs whitespace-nowrap transition-colors ${
-            liveOnlyFilter === 'live' ? 'font-semibold text-[#10B981]' : 'text-[#888888]'
-          }`}
-        >
-          {liveOnlyFilter === 'live' ? 'Solo en vivo' : 'Ver en vivo'}
-        </button>
+      <div className="sticky top-0 z-10 bg-white flex items-center gap-6 border-b border-[#EAEAEA] pt-3 pb-2.5">
+        {bookmakerFilters.map((name) => {
+          const active = selectedBookmaker === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              onClick={() => onSelectBookmaker(name)}
+              className={`text-sm whitespace-nowrap transition-colors ${
+                active
+                  ? 'font-semibold text-[#111111] underline underline-offset-8 decoration-2'
+                  : 'text-[#888888] hover:text-[#111111]'
+              }`}
+            >
+              {name}
+            </button>
+          );
+        })}
       </div>
 
       {/* Perspective roller container on bookmaker switch */}
