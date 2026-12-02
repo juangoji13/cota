@@ -3,6 +3,9 @@ import type {
   Bookmaker,
   MonthlyEvolutionPoint,
   PerformanceMetrics,
+  SportBreakdown,
+  SportType,
+  TicketSizeStats,
   WalletSummary,
   WalletTransaction,
 } from '../types/cota';
@@ -23,14 +26,20 @@ export function computeWalletSummary(
   transactions: WalletTransaction[],
   bets: Bet[]
 ): WalletSummary {
+  const currentYear = new Date().getFullYear();
+  const isCurrentYear = (iso: string) => {
+    const year = new Date(iso).getFullYear();
+    return Number.isNaN(year) || year === currentYear;
+  };
+
   const available_balance = bookmakers
     .filter((b) => b.is_active)
     .reduce((sum, b) => sum + b.current_balance, 0);
   const deposits = transactions
-    .filter((t) => t.type === 'deposit')
+    .filter((t) => t.type === 'deposit' && isCurrentYear(t.created_at))
     .reduce((sum, t) => sum + t.amount, 0);
   const withdrawals = transactions
-    .filter((t) => t.type === 'withdrawal')
+    .filter((t) => t.type === 'withdrawal' && isCurrentYear(t.created_at))
     .reduce((sum, t) => sum + Math.abs(t.amount), 0);
 
   const settled = bets.filter((b) => ['won', 'lost', 'cashout', 'void'].includes(b.status));
@@ -56,7 +65,9 @@ export function computePerformanceMetrics(
 ): PerformanceMetrics {
   const wallet = computeWalletSummary(bookmakers, transactions, bets);
   const settled = bets.filter((b) => ['won', 'lost', 'cashout', 'void'].includes(b.status));
-  const realStaked = settled.filter((b) => !b.is_freebet).reduce((s, b) => s + b.stake, 0);
+  const activeBets = bets.filter((b) => b.status === 'pending' || b.status === 'live');
+  const settledReal = settled.filter((b) => !b.is_freebet);
+  const realStaked = settledReal.reduce((s, b) => s + b.stake, 0);
   const wonBets = settled.filter((b) => b.status === 'won');
   const lostBets = settled.filter((b) => b.status === 'lost');
   const cashoutBets = settled.filter((b) => b.status === 'cashout');
@@ -65,8 +76,53 @@ export function computePerformanceMetrics(
   const resolvedLegs = allLegs.filter((l) => l.status === 'won' || l.status === 'lost');
   const wonLegs = resolvedLegs.filter((l) => l.status === 'won');
 
-  const nbaLegs = resolvedLegs.filter((l) => l.sport === 'nba');
-  const footballLegs = resolvedLegs.filter((l) => l.sport === 'football');
+  const sportLabels: Array<{ sport: SportType; label: string }> = [
+    { sport: 'nba', label: 'NBA' },
+    { sport: 'football', label: 'Fútbol' },
+    { sport: 'baseball', label: 'Béisbol' },
+  ];
+
+  const sportBreakdown: SportBreakdown[] = sportLabels.map(({ sport, label }) => {
+    const legs = resolvedLegs.filter((l) => l.sport === sport);
+    const won = legs.filter((l) => l.status === 'won').length;
+    return {
+      sport,
+      label,
+      hit_rate_pct: safeDivide(won * 100, legs.length),
+      won_legs: won,
+      total_legs: legs.length,
+    };
+  });
+
+  const nbaHitRate = sportBreakdown.find((s) => s.sport === 'nba')?.hit_rate_pct ?? 0;
+  const footballHitRate = sportBreakdown.find((s) => s.sport === 'football')?.hit_rate_pct ?? 0;
+  const baseballHitRate = sportBreakdown.find((s) => s.sport === 'baseball')?.hit_rate_pct ?? 0;
+
+  const ticketBuckets: Array<{
+    bucket: TicketSizeStats['bucket'];
+    label: string;
+    match: (len: number) => boolean;
+  }> = [
+    { bucket: 'single', label: 'Simples (1 línea)', match: (len) => len <= 1 },
+    { bucket: 'combo', label: 'Combinadas (2–3)', match: (len) => len >= 2 && len <= 3 },
+    { bucket: 'long', label: 'Parlays (4+)', match: (len) => len >= 4 },
+  ];
+
+  const ticketSizeBreakdown: TicketSizeStats[] = ticketBuckets.map(({ bucket, label, match }) => {
+    const groupBets = settled.filter((b) => match(b.legs.length));
+    const won = groupBets.filter((b) => b.status === 'won').length;
+    const decisive = groupBets.filter((b) => b.status === 'won' || b.status === 'lost').length;
+    const payout = groupBets.reduce((s, b) => s + b.actual_payout, 0);
+    const stake = groupBets.filter((b) => !b.is_freebet).reduce((s, b) => s + b.stake, 0);
+    return {
+      bucket,
+      label,
+      total: groupBets.length,
+      won,
+      win_rate_pct: safeDivide(won * 100, decisive),
+      net_profit: payout - stake,
+    };
+  });
 
   const marketMap = new Map<string, { won: number; total: number }>();
   for (const leg of resolvedLegs) {
@@ -77,13 +133,13 @@ export function computePerformanceMetrics(
   }
 
   const eligibleMarkets = Array.from(marketMap.entries())
-    .filter(([, v]) => v.total >= 5)
+    .filter(([, v]) => v.total >= 3)
     .map(([market_type, v]) => ({
       market_type,
       hit_rate: safeDivide(v.won * 100, v.total),
       total: v.total,
     }))
-    .sort((a, b) => b.hit_rate - a.hit_rate);
+    .sort((a, b) => b.hit_rate - a.hit_rate || b.total - a.total);
 
   const bookmakerRanking = bookmakers
     .map((bk) => {
@@ -119,7 +175,14 @@ export function computePerformanceMetrics(
 
   return {
     yield_pct: safeDivide(wallet.net_in_play * 100, realStaked),
+    net_profit: wallet.net_in_play,
+    total_staked: realStaked,
+    avg_stake: safeDivide(realStaked, settledReal.length),
     deposit_growth_pct: safeDivide(wallet.year_balance * 100, wallet.deposits),
+    avg_played_odds: safeDivide(
+      settled.reduce((s, b) => s + b.total_odds, 0),
+      settled.length
+    ),
     avg_won_odds: safeDivide(
       wonBets.reduce((s, b) => s + b.total_odds, 0),
       wonBets.length
@@ -134,16 +197,16 @@ export function computePerformanceMetrics(
       wonBets.reduce((s, b) => s + b.legs.length, 0),
       wonBets.length
     ),
-    nba_hit_rate_pct: safeDivide(
-      nbaLegs.filter((l) => l.status === 'won').length * 100,
-      nbaLegs.length
-    ),
-    football_hit_rate_pct: safeDivide(
-      footballLegs.filter((l) => l.status === 'won').length * 100,
-      footballLegs.length
-    ),
+    in_play_count: activeBets.length,
+    in_play_stake: activeBets.filter((b) => !b.is_freebet).reduce((s, b) => s + b.stake, 0),
+    in_play_potential: activeBets.reduce((s, b) => s + b.potential_payout, 0),
+    nba_hit_rate_pct: nbaHitRate,
+    football_hit_rate_pct: footballHitRate,
+    baseball_hit_rate_pct: baseballHitRate,
+    sport_breakdown: sportBreakdown,
+    ticket_size_breakdown: ticketSizeBreakdown,
     best_market: eligibleMarkets[0] ?? null,
-    weak_market: eligibleMarkets.length > 0 ? eligibleMarkets[eligibleMarkets.length - 1] : null,
+    weak_market: eligibleMarkets.length >= 2 ? eligibleMarkets[eligibleMarkets.length - 1] : null,
     bookmaker_ranking: bookmakerRanking,
     freebet_profit: settled
       .filter((b) => b.is_freebet && (b.status === 'won' || b.status === 'cashout'))

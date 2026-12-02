@@ -89,9 +89,30 @@ export interface WalletSummary {
   net_in_play: number;
 }
 
+export interface SportBreakdown {
+  sport: SportType;
+  label: string;
+  hit_rate_pct: number;
+  won_legs: number;
+  total_legs: number;
+}
+
+export interface TicketSizeStats {
+  bucket: 'single' | 'combo' | 'long';
+  label: string;
+  total: number;
+  won: number;
+  win_rate_pct: number;
+  net_profit: number;
+}
+
 export interface PerformanceMetrics {
   yield_pct: number;
+  net_profit: number;
+  total_staked: number;
+  avg_stake: number;
   deposit_growth_pct: number;
+  avg_played_odds: number;
   avg_won_odds: number;
   won_count: number;
   lost_count: number;
@@ -100,8 +121,14 @@ export interface PerformanceMetrics {
   win_rate_pct: number;
   legs_hit_rate_pct: number;
   avg_won_legs: number;
+  in_play_count: number;
+  in_play_stake: number;
+  in_play_potential: number;
   nba_hit_rate_pct: number;
   football_hit_rate_pct: number;
+  baseball_hit_rate_pct: number;
+  sport_breakdown: SportBreakdown[];
+  ticket_size_breakdown: TicketSizeStats[];
   best_market: { market_type: string; hit_rate: number; total: number } | null;
   weak_market: { market_type: string; hit_rate: number; total: number } | null;
   bookmaker_ranking: Array<{ name: string; net_profit: number; total_bets: number }>;

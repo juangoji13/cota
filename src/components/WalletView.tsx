@@ -98,13 +98,13 @@ export function WalletView({
 
       <ul className="divide-y divide-[var(--cota-border)] border-t border-b border-[var(--cota-border)]">
         <li className="py-3.5 flex items-center justify-between text-sm">
-          <span className="text-[var(--cota-muted)]">Depósitos desde enero</span>
+          <span className="text-[var(--cota-muted)]">Depósitos del año</span>
           <span className="tabular-nums font-medium">
             {formatAmount(summary.deposits, privacyMode)}
           </span>
         </li>
         <li className="py-3.5 flex items-center justify-between text-sm">
-          <span className="text-[var(--cota-muted)]">Retiros desde enero</span>
+          <span className="text-[var(--cota-muted)]">Retiros del año</span>
           <span className="tabular-nums font-medium">
             {formatAmount(summary.withdrawals, privacyMode)}
           </span>
