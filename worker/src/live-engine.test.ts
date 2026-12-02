@@ -374,4 +374,205 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     expect(updates[0]).toMatchObject({ legId: 'leg-hcap', currentValue: 10, newStatus: 'won' });
     expect(updates[1]).toMatchObject({ legId: 'leg-saves', currentValue: 4, newStatus: 'won' });
   });
+
+  it('evaluates extended NBA (P+R, Doble-Doble), Football (Doble oportunidad, Gol o Asistencia), and MLB (Run Line, Ponches)', async () => {
+    clearLiveCache();
+    const mockFetch = vi.fn(async (url: string) => {
+      if (url.includes('basketball/nba/summary')) {
+        return {
+          ok: true,
+          json: async () => ({
+            header: {
+              id: '401910200',
+              competitions: [
+                {
+                  status: { type: { state: 'in', shortDetail: 'Q4 2:10' } },
+                  competitors: [
+                    { homeAway: 'home', score: '104', team: { displayName: 'Denver Nuggets' } },
+                    { homeAway: 'away', score: '99', team: { displayName: 'Miami Heat' } },
+                  ],
+                },
+              ],
+            },
+            boxscore: {
+              players: [
+                {
+                  statistics: [
+                    {
+                      labels: ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST', 'TO', 'STL', 'BLK'],
+                      athletes: [
+                        {
+                          athlete: { displayName: 'Nikola Jokic' },
+                          stats: ['35', '28', '11-18', '2-4', '4-4', '14', '9', '3', '2', '1'],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      if (url.includes('baseball/mlb/summary')) {
+        return {
+          ok: true,
+          json: async () => ({
+            header: {
+              id: '401800001',
+              competitions: [
+                {
+                  status: { type: { state: 'post', shortDetail: 'Final' } },
+                  competitors: [
+                    { homeAway: 'home', score: '6', team: { displayName: 'Los Angeles Dodgers', abbreviation: 'LAD' } },
+                    { homeAway: 'away', score: '3', team: { displayName: 'San Diego Padres', abbreviation: 'SD' } },
+                  ],
+                },
+              ],
+            },
+            boxscore: {
+              players: [
+                {
+                  statistics: [
+                    {
+                      labels: ['IP', 'H', 'R', 'ER', 'BB', 'K'],
+                      athletes: [
+                        {
+                          athlete: { displayName: 'Yoshinobu Yamamoto' },
+                          stats: ['6.0', '4', '2', '2', '1', '8'],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          header: {
+            id: '401879300',
+            competitions: [
+              {
+                status: { type: { state: 'post', shortDetail: 'FT' } },
+                competitors: [
+                  { homeAway: 'home', score: '2', team: { displayName: 'Real Madrid' } },
+                  { homeAway: 'away', score: '2', team: { displayName: 'Barcelona' } },
+                ],
+              },
+            ],
+          },
+          rosters: [
+            {
+              roster: [
+                {
+                  athlete: { displayName: 'Vinicius Junior' },
+                  stats: [
+                    { name: 'totalGoals', value: 0 },
+                    { name: 'goalAssists', value: 1 },
+                    { name: 'yellowCards', value: 1 },
+                    { name: 'redCards', value: 0 },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      };
+    });
+
+    const updates = await runLiveCycle(
+      [
+        {
+          id: 'leg-nba-dd',
+          bet_id: 'b1',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401910200',
+          player_name: 'Nikola Jokic',
+          market_type: 'Doble-Doble',
+          operator: '>=',
+          target_value: 2,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-nba-pr',
+          bet_id: 'b1',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401910200',
+          player_name: 'Nikola Jokic',
+          market_type: 'P+R',
+          operator: '>=',
+          target_value: 40,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-fut-dc',
+          bet_id: 'b2',
+          sport: 'football',
+          league: 'LaLiga',
+          match_external_id: '401879300',
+          player_name: '1X',
+          market_type: 'Doble oportunidad',
+          operator: '=',
+          target_value: 1,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-fut-ga',
+          bet_id: 'b2',
+          sport: 'football',
+          league: 'LaLiga',
+          match_external_id: '401879300',
+          player_name: 'Vinicius Junior',
+          market_type: 'Gol o Asistencia',
+          operator: '>=',
+          target_value: 1,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-mlb-rl',
+          bet_id: 'b3',
+          sport: 'baseball',
+          league: 'MLB',
+          match_external_id: '401800001',
+          player_name: 'Los Angeles Dodgers',
+          market_type: 'Run Line',
+          operator: '>=',
+          target_value: -1.5,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-mlb-k',
+          bet_id: 'b3',
+          sport: 'baseball',
+          league: 'MLB',
+          match_external_id: '401800001',
+          player_name: 'Yoshinobu Yamamoto',
+          market_type: 'Ponches',
+          operator: '>=',
+          target_value: 7,
+          current_value: 0,
+          status: 'live',
+        },
+      ],
+      mockFetch as unknown as typeof fetch
+    );
+
+    expect(updates[0]).toMatchObject({ legId: 'leg-nba-dd', currentValue: 2, newStatus: 'won' });
+    expect(updates[1]).toMatchObject({ legId: 'leg-nba-pr', currentValue: 42, newStatus: 'won' });
+    expect(updates[2]).toMatchObject({ legId: 'leg-fut-dc', currentValue: 1, newStatus: 'won' });
+    expect(updates[3]).toMatchObject({ legId: 'leg-fut-ga', currentValue: 1, newStatus: 'won' });
+    expect(updates[4]).toMatchObject({ legId: 'leg-mlb-rl', currentValue: 3, newStatus: 'won' });
+    expect(updates[5]).toMatchObject({ legId: 'leg-mlb-k', currentValue: 8, newStatus: 'won' });
+  });
 });
