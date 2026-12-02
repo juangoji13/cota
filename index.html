@@ -9,8 +9,23 @@
     <link rel="icon" type="image/svg+xml" href="/icon-192.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
     <title>COTA</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('cota:dark-mode:v1') === '1') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.style.backgroundColor = '#0B0B0C';
+            document.documentElement.style.colorScheme = 'dark';
+            var theme = document.querySelector('meta[name="theme-color"]');
+            if (theme) theme.setAttribute('content', '#0B0B0C');
+            var bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+            if (bar) bar.setAttribute('content', 'black-translucent');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-white text-[#111111] antialiased selection:bg-[#111111] selection:text-white">
+  <body class="bg-[var(--cota-bg)] text-[var(--cota-ink)] antialiased selection:bg-[var(--cota-ink)] selection:text-[var(--cota-bg)]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
