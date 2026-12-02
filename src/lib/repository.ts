@@ -13,6 +13,7 @@ export interface AppDataState {
   bets: Bet[];
   transactions: WalletTransaction[];
   privacyMode: boolean;
+  weeklyLossLimit?: number;
 }
 
 export function loadLocalAppState(): AppDataState {
@@ -22,6 +23,7 @@ export function loadLocalAppState(): AppDataState {
       bets: [],
       transactions: [],
       privacyMode: false,
+      weeklyLossLimit: 0,
     };
   }
   try {
@@ -33,6 +35,7 @@ export function loadLocalAppState(): AppDataState {
         bets: parsed.bets ?? INITIAL_BETS,
         transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
         privacyMode: Boolean(parsed.privacyMode),
+        weeklyLossLimit: Number(parsed.weeklyLossLimit) || 0,
       };
     }
   } catch {
@@ -43,6 +46,7 @@ export function loadLocalAppState(): AppDataState {
     bets: INITIAL_BETS,
     transactions: INITIAL_TRANSACTIONS,
     privacyMode: false,
+    weeklyLossLimit: 0,
   };
 }
 
@@ -72,7 +76,7 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
       .select('*')
       .order('created_at', { ascending: false })
       .limit(100),
-    supabase.from('profiles').select('privacy_mode').eq('id', userRes.user.id).single(),
+    supabase.from('profiles').select('privacy_mode, weekly_loss_limit').eq('id', userRes.user.id).single(),
   ]);
 
   let bookmakers = (bkRes.data ?? []) as Bookmaker[];
@@ -110,6 +114,7 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
     bets,
     transactions,
     privacyMode: Boolean(profRes.data?.privacy_mode),
+    weeklyLossLimit: Number((profRes.data as { weekly_loss_limit?: number } | null)?.weekly_loss_limit) || 0,
   };
 }
 
@@ -205,6 +210,35 @@ export async function updatePrivacyRemote(privacyMode: boolean): Promise<void> {
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes.user) return;
   await supabase.from('profiles').update({ privacy_mode: privacyMode }).eq('id', userRes.user.id);
+}
+
+export async function updateWeeklyLossLimitRemote(weeklyLossLimit: number): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return;
+  await supabase
+    .from('profiles')
+    .update({ weekly_loss_limit: Math.max(0, weeklyLossLimit) })
+    .eq('id', userRes.user.id);
+}
+
+export async function adjustBookmakerBalanceRemote(
+  bookmakerId: string,
+  targetBalance: number
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase.rpc('adjust_bookmaker_balance', {
+    p_bookmaker_id: bookmakerId,
+    p_target_balance: targetBalance,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteBetRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  await supabase.from('wallet_transactions').delete().eq('bet_id', betId);
+  const { error } = await supabase.from('bets').delete().eq('id', betId);
+  if (error) throw new Error(error.message);
 }
 
 export async function triggerLiveWorkerCycleRemote(): Promise<void> {

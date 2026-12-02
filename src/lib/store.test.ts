@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bet, Bookmaker, WalletTransaction } from '../types/cota';
-import { computePerformanceMetrics, computeWalletSummary } from './store';
+import { computePerformanceMetrics, computeWalletSummary, computeWeeklyNet, filterBetsByPeriod } from './store';
 
 const BOOKMAKERS: Bookmaker[] = [
   { id: 'bk-1', name: 'BetPlay', current_balance: 50000, is_active: true, sort_order: 1 },
@@ -184,5 +184,34 @@ describe('store analytics & wallet summary', () => {
     const longs = metrics.ticket_size_breakdown.find((b) => b.bucket === 'long');
     expect(singles?.net_profit).toBe(20000);
     expect(longs?.net_profit).toBe(-10000);
+    expect(metrics.best_market?.net_pct).toBeGreaterThan(0);
+  });
+
+  it('filters bets by period and computes weekly net balance', () => {
+    const now = new Date('2026-12-02T18:00:00Z'); // Wednesday
+    const mondayBet: Bet = {
+      id: 'w-1',
+      bookmaker_id: 'bk-1',
+      status: 'lost',
+      is_freebet: false,
+      stake: 25000,
+      total_odds: 2.0,
+      potential_payout: 50000,
+      actual_payout: 0,
+      share_token: 'w1',
+      is_shared: false,
+      placed_at: '2026-11-30T15:00:00Z', // Monday same week
+      legs: [],
+    };
+    const oldBet: Bet = {
+      ...mondayBet,
+      id: 'old-1',
+      placed_at: '2026-10-15T15:00:00Z',
+    };
+
+    expect(filterBetsByPeriod([mondayBet, oldBet], '7d', now)).toHaveLength(1);
+    expect(filterBetsByPeriod([mondayBet, oldBet], '30d', now)).toHaveLength(1);
+    expect(filterBetsByPeriod([mondayBet, oldBet], 'all', now)).toHaveLength(2);
+    expect(computeWeeklyNet([mondayBet, oldBet], now)).toBe(-25000);
   });
 });
