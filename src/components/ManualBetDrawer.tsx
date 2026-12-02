@@ -72,7 +72,7 @@ export function ManualBetDrawer({
           id: `${betId}-leg-1`,
           bet_id: betId,
           sport,
-          league: sport === 'nba' ? 'NBA' : 'Fútbol',
+          league: sport === 'nba' ? 'NBA' : sport === 'baseball' ? 'MLB' : 'Fútbol',
           match_name: matchName.trim(),
           player_name: playerName.trim() || null,
           market_type: marketType,
@@ -130,6 +130,7 @@ export function ManualBetDrawer({
                 >
                   <option value="nba">NBA</option>
                   <option value="football">Fútbol</option>
+                  <option value="baseball">Béisbol (MLB)</option>
                 </select>
               </div>
             </div>

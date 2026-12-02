@@ -2,7 +2,7 @@ export type BookmakerName = 'BetPlay' | 'RushBet' | 'Betano' | string;
 
 export type BetStatus = 'pending' | 'live' | 'won' | 'lost' | 'cashout' | 'void';
 export type LegStatus = 'pending' | 'live' | 'won' | 'lost' | 'void';
-export type SportType = 'nba' | 'football';
+export type SportType = 'nba' | 'football' | 'baseball';
 export type MarketOperator = '>=' | '<=' | '=';
 
 export interface Bookmaker {
