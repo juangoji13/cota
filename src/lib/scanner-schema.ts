@@ -14,6 +14,8 @@ const normalizeSport = (val: unknown) => {
   const low = val.trim().toLowerCase();
   if (low.includes('nba') || low.includes('baloncesto') || low.includes('basket')) return 'nba';
   if (low.includes('fut') || low.includes('foot') || low.includes('soccer')) return 'football';
+  if (low.includes('base') || low.includes('beis') || low.includes('béis') || low.includes('mlb'))
+    return 'baseball';
   return val;
 };
 
@@ -21,7 +23,7 @@ const nullableNumber = (fallback: number) =>
   z.preprocess((v) => (v === null || v === undefined || v === '' ? fallback : Number(v)), z.number());
 
 export const ScannedLegSchema = z.object({
-  sport: z.preprocess(normalizeSport, z.enum(['nba', 'football'])),
+  sport: z.preprocess(normalizeSport, z.enum(['nba', 'football', 'baseball'])),
   league: z.string().min(1).default('NBA'),
   match_name: z.string().min(1),
   player_name: z.string().nullable().optional(),

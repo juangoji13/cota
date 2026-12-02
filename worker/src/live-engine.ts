@@ -143,7 +143,7 @@ export const FOOTBALL_LEAGUE_SLUGS: Record<string, string> = {
 export interface LiveLegInput {
   id: string;
   bet_id: string;
-  sport: 'nba' | 'football';
+  sport: 'nba' | 'football' | 'baseball';
   league: string;
   match_external_id?: string | null;
   match_name?: string;
@@ -224,7 +224,7 @@ function matchPlayer(candidate: string, target: string): boolean {
 }
 
 export async function resolveMatchExternalId(
-  sport: 'nba' | 'football',
+  sport: 'nba' | 'football' | 'baseball',
   league: string,
   matchName: string | undefined,
   fetchFn: typeof fetch = fetch
@@ -234,7 +234,9 @@ export async function resolveMatchExternalId(
   const url =
     sport === 'nba'
       ? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
-      : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
+      : sport === 'baseball'
+        ? 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
+        : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
 
   const raw = await fetchWithCache(
     `scoreboard:${sport}:${league}`,
@@ -270,6 +272,25 @@ export async function resolveMatchExternalId(
   return null;
 }
 
+function getTeamMargin(
+  competitors: Array<{ homeAway: 'home' | 'away'; score: string; team: { displayName: string } }>,
+  teamChoice: string | null | undefined
+): { margin: number; homeScore: number; awayScore: number } {
+  const home = competitors.find((c) => c.homeAway === 'home');
+  const away = competitors.find((c) => c.homeAway === 'away');
+  const homeScore = Number(home?.score ?? 0);
+  const awayScore = Number(away?.score ?? 0);
+
+  if (teamChoice) {
+    const targetNorm = normalizePlayerName(teamChoice);
+    const awayNorm = normalizePlayerName(away?.team.displayName ?? '');
+    if (awayNorm.includes(targetNorm) || targetNorm.includes(awayNorm)) {
+      return { margin: awayScore - homeScore, homeScore, awayScore };
+    }
+  }
+  return { margin: homeScore - awayScore, homeScore, awayScore };
+}
+
 export function extractNbaStat(
   summary: NbaEspnSummary,
   playerName: string | null | undefined,
@@ -279,37 +300,16 @@ export function extractNbaStat(
   const state = comp?.status.type.state ?? 'pre';
   const isStarted = state !== 'pre';
   const isFinal = state === 'post';
-  const home = comp?.competitors.find((c) => c.homeAway === 'home');
-  const away = comp?.competitors.find((c) => c.homeAway === 'away');
-  const homeScore = Number(home?.score ?? 0);
-  const awayScore = Number(away?.score ?? 0);
+  const competitors = comp?.competitors ?? [];
+  const { margin, homeScore, awayScore } = getTeamMargin(competitors, playerName);
   const normalizedMarket = marketType.toLowerCase();
 
   if (normalizedMarket.includes('hándicap') || normalizedMarket.includes('handicap')) {
-    if (playerName) {
-      const targetNorm = normalizePlayerName(playerName);
-      const homeNorm = normalizePlayerName(home?.team.displayName ?? '');
-      const awayNorm = normalizePlayerName(away?.team.displayName ?? '');
-      if (awayNorm.includes(targetNorm) || targetNorm.includes(awayNorm)) {
-        return { currentValue: awayScore - homeScore, isStarted, isFinal, found: true };
-      }
-    }
-    return { currentValue: homeScore - awayScore, isStarted, isFinal, found: true };
+    return { currentValue: margin, isStarted, isFinal, found: true };
   }
 
   if (normalizedMarket.includes('ganador') || normalizedMarket.includes('moneyline')) {
-    if (playerName) {
-      const targetNorm = normalizePlayerName(playerName);
-      const homeNorm = normalizePlayerName(home?.team.displayName ?? '');
-      const awayNorm = normalizePlayerName(away?.team.displayName ?? '');
-      if (homeNorm.includes(targetNorm) || targetNorm.includes(homeNorm)) {
-        return { currentValue: homeScore > awayScore ? 1 : 0, isStarted, isFinal, found: true };
-      }
-      if (awayNorm.includes(targetNorm) || targetNorm.includes(awayNorm)) {
-        return { currentValue: awayScore > homeScore ? 1 : 0, isStarted, isFinal, found: true };
-      }
-    }
-    return { currentValue: homeScore > awayScore ? 1 : 0, isStarted, isFinal, found: true };
+    return { currentValue: margin > 0 ? 1 : 0, isStarted, isFinal, found: true };
   }
 
   if (!playerName) {
@@ -317,7 +317,7 @@ export function extractNbaStat(
     if (normalizedMarket.includes('total')) {
       return { currentValue: totalPoints, isStarted, isFinal, found: true };
     }
-    return { currentValue: homeScore - awayScore, isStarted, isFinal, found: true };
+    return { currentValue: margin, isStarted, isFinal, found: true };
   }
 
   const teamPlayers = summary.boxscore?.players ?? [];
@@ -340,20 +340,93 @@ export function extractNbaStat(
     const reb = getNum('REB');
     const ast = getNum('AST');
     const threes = getNum('3PT');
+    const stl = getNum('STL');
+    const blk = getNum('BLK');
+    const tov = getNum('TO');
 
-    if (normalizedMarket.includes('p+r+a')) {
-      return { currentValue: pts + reb + ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('triple-doble') || normalizedMarket.includes('triple doble')) {
+      const cats = [pts, reb, ast, stl, blk].filter((v) => v >= 10).length;
+      return { currentValue: cats, isStarted, isFinal, found: true };
     }
-    if (normalizedMarket.includes('rebote')) {
-      return { currentValue: reb, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('doble-doble') || normalizedMarket.includes('doble doble')) {
+      const cats = [pts, reb, ast, stl, blk].filter((v) => v >= 10).length;
+      return { currentValue: cats, isStarted, isFinal, found: true };
     }
-    if (normalizedMarket.includes('asist')) {
-      return { currentValue: ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('p+r+a')) return { currentValue: pts + reb + ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('p+r')) return { currentValue: pts + reb, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('p+a')) return { currentValue: pts + ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('r+a')) return { currentValue: reb + ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('robo') && normalizedMarket.includes('tap')) {
+      return { currentValue: stl + blk, isStarted, isFinal, found: true };
     }
-    if (normalizedMarket.includes('triple')) {
-      return { currentValue: threes, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('robo')) return { currentValue: stl, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('tap')) return { currentValue: blk, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('pérdida') || normalizedMarket.includes('perdida')) {
+      return { currentValue: tov, isStarted, isFinal, found: true };
     }
+    if (normalizedMarket.includes('rebote')) return { currentValue: reb, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('asist')) return { currentValue: ast, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('triple')) return { currentValue: threes, isStarted, isFinal, found: true };
     return { currentValue: pts, isStarted, isFinal, found: true };
+  }
+
+  return { currentValue: 0, isStarted, isFinal, found: false };
+}
+
+export function extractBaseballStat(
+  summary: NbaEspnSummary,
+  playerName: string | null | undefined,
+  marketType: string
+): { currentValue: number; isStarted: boolean; isFinal: boolean; found: boolean } {
+  const comp = summary.header.competitions[0];
+  const state = comp?.status.type.state ?? 'pre';
+  const isStarted = state !== 'pre';
+  const isFinal = state === 'post';
+  const competitors = comp?.competitors ?? [];
+  const { margin, homeScore, awayScore } = getTeamMargin(competitors, playerName);
+  const market = marketType.toLowerCase();
+
+  if (market.includes('run line') || market.includes('hándicap') || market.includes('handicap')) {
+    return { currentValue: margin, isStarted, isFinal, found: true };
+  }
+  if (market.includes('ganador') || market.includes('moneyline')) {
+    return { currentValue: margin > 0 ? 1 : 0, isStarted, isFinal, found: true };
+  }
+  if (!playerName || market.includes('total')) {
+    return { currentValue: homeScore + awayScore, isStarted, isFinal, found: true };
+  }
+
+  const teamPlayers = summary.boxscore?.players ?? [];
+  for (const teamBlock of teamPlayers) {
+    for (const statBlock of teamBlock.statistics) {
+      const labels = statBlock.labels.map((l) => l.toUpperCase());
+      const athlete = statBlock.athletes.find((a) => matchPlayer(a.athlete.displayName, playerName));
+      if (!athlete) continue;
+
+      const getVal = (candidates: string[]) => {
+        for (const c of candidates) {
+          const idx = labels.indexOf(c);
+          if (idx !== -1) return Number(athlete.stats[idx] ?? 0) || 0;
+        }
+        return 0;
+      };
+
+      if (market.includes('ponche') || market.includes('strikeout') || market === 'k') {
+        return { currentValue: getVal(['K', 'SO']), isStarted, isFinal, found: true };
+      }
+      if (market.includes('home run') || market.includes('jonr')) {
+        return { currentValue: getVal(['HR']), isStarted, isFinal, found: true };
+      }
+      if (market.includes('rbi') || market.includes('impuls')) {
+        return { currentValue: getVal(['RBI']), isStarted, isFinal, found: true };
+      }
+      if (market.includes('carrera')) {
+        return { currentValue: getVal(['R']), isStarted, isFinal, found: true };
+      }
+      if (market.includes('hit')) {
+        return { currentValue: getVal(['H']), isStarted, isFinal, found: true };
+      }
+    }
   }
 
   return { currentValue: 0, isStarted, isFinal, found: false };
@@ -382,17 +455,44 @@ export function extractFootballStat(
   const state = comp?.status.type.state ?? 'pre';
   const isStarted = state !== 'pre';
   const isFinal = state === 'post';
-  const home = comp?.competitors.find((c) => c.homeAway === 'home');
-  const away = comp?.competitors.find((c) => c.homeAway === 'away');
+  const competitors = comp?.competitors ?? [];
+  const home = competitors.find((c) => c.homeAway === 'home');
+  const away = competitors.find((c) => c.homeAway === 'away');
   const homeGoals = Number(home?.score ?? 0);
   const awayGoals = Number(away?.score ?? 0);
   const market = marketType.toLowerCase();
+
+  if (market.includes('doble oportunidad')) {
+    const choice = (playerName ?? '').toUpperCase();
+    const ok =
+      choice === '1X'
+        ? homeGoals >= awayGoals
+        : choice === 'X2'
+          ? awayGoals >= homeGoals
+          : choice === '12'
+            ? homeGoals !== awayGoals
+            : homeGoals >= awayGoals;
+    return { currentValue: ok ? 1 : 0, isStarted, isFinal };
+  }
+
+  if (market.includes('hándicap') || market.includes('handicap')) {
+    const { margin } = getTeamMargin(competitors, playerName);
+    return { currentValue: margin, isStarted, isFinal };
+  }
+
+  if (market.includes('empate no acción') || market.includes('dnb')) {
+    const { margin } = getTeamMargin(competitors, playerName);
+    return { currentValue: margin > 0 ? 1 : 0, isStarted, isFinal };
+  }
 
   if (playerName && summary.rosters) {
     const cleanTarget = normalizePlayerName(playerName).replace(/\bdibu\b/, 'emiliano');
     for (const side of summary.rosters) {
       for (const entry of side.roster) {
-        if (!matchPlayer(entry.athlete.displayName, cleanTarget) && !matchPlayer(entry.athlete.displayName, playerName)) {
+        if (
+          !matchPlayer(entry.athlete.displayName, cleanTarget) &&
+          !matchPlayer(entry.athlete.displayName, playerName)
+        ) {
           continue;
         }
         const getVal = (statName: string) =>
@@ -400,6 +500,20 @@ export function extractFootballStat(
 
         if (market.includes('atajada') || market.includes('parada') || market.includes('save')) {
           return { currentValue: getVal('saves'), isStarted, isFinal };
+        }
+        if (market.includes('gol o asistencia')) {
+          return {
+            currentValue: getVal('totalGoals') + getVal('goalAssists'),
+            isStarted,
+            isFinal,
+          };
+        }
+        if (market.includes('tarjeta')) {
+          return {
+            currentValue: getVal('yellowCards') + getVal('redCards'),
+            isStarted,
+            isFinal,
+          };
         }
         if (market.includes('arco')) {
           return { currentValue: getVal('shotsOnTarget'), isStarted, isFinal };
@@ -454,7 +568,7 @@ export function evaluateLegStatus(
   }
 
   const m = leg.market_type.toLowerCase();
-  if (m.includes('hándicap') || m.includes('handicap')) {
+  if (m.includes('hándicap') || m.includes('handicap') || m.includes('run line')) {
     if (!isFinal) return 'live';
     return currentValue + leg.target_value > 0 ? 'won' : 'lost';
   }
@@ -481,7 +595,11 @@ export function evaluateLegStatus(
 }
 
 function formatMatchScore(
-  competitors: Array<{ homeAway: 'home' | 'away'; score: string; team: { displayName: string; abbreviation?: string } }>
+  competitors: Array<{
+    homeAway: 'home' | 'away';
+    score: string;
+    team: { displayName: string; abbreviation?: string };
+  }>
 ): string | undefined {
   const home = competitors.find((c) => c.homeAway === 'home');
   const away = competitors.find((c) => c.homeAway === 'away');
@@ -504,7 +622,6 @@ export async function runLiveCycle(
     matchScore?: string;
   }>
 > {
-  // Sleep mode: 0 external requests when no active legs
   if (activeLegs.length === 0) {
     return [];
   }
@@ -526,22 +643,22 @@ export async function runLiveCycle(
       }
       if (!matchId) continue;
 
-      if (leg.sport === 'nba') {
-        const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${matchId}`;
-        const raw = await fetchWithCache(`nba:${matchId}`, async () => {
+      if (leg.sport === 'nba' || leg.sport === 'baseball') {
+        const sportPath = leg.sport === 'nba' ? 'basketball/nba' : 'baseball/mlb';
+        const url = `https://site.api.espn.com/apis/site/v2/sports/${sportPath}/summary?event=${matchId}`;
+        const raw = await fetchWithCache(`${leg.sport}:${matchId}`, async () => {
           const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
-          if (!res.ok) throw new Error(`ESPN NBA ${res.status}`);
+          if (!res.ok) throw new Error(`ESPN ${leg.sport} ${res.status}`);
           return res.json();
         });
         const parsed = NbaEspnSummarySchema.parse(raw);
         const comp = parsed.header.competitions[0];
         const matchClock = comp?.status.type.shortDetail;
         const matchScore = comp ? formatMatchScore(comp.competitors) : undefined;
-        const { currentValue, isStarted, isFinal, found } = extractNbaStat(
-          parsed,
-          leg.player_name,
-          leg.market_type
-        );
+        const { currentValue, isStarted, isFinal, found } =
+          leg.sport === 'nba'
+            ? extractNbaStat(parsed, leg.player_name, leg.market_type)
+            : extractBaseballStat(parsed, leg.player_name, leg.market_type);
         if (!found && leg.player_name && isStarted) continue;
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
         updates.push({
