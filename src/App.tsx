@@ -64,10 +64,15 @@ export function App() {
   const [selectedBookmaker, setSelectedBookmaker] = useState('Todas');
 
   useEffect(() => {
+    const bg = darkMode ? '#0B0B0C' : '#FFFFFF';
     document.documentElement.classList.toggle('dark', darkMode);
-    document.documentElement.style.backgroundColor = darkMode ? '#0B0B0C' : '#FFFFFF';
+    document.documentElement.style.backgroundColor = bg;
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
+    document.body.style.backgroundColor = bg;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', darkMode ? '#0B0B0C' : '#FFFFFF');
+    if (meta) meta.setAttribute('content', bg);
+    const bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (bar) bar.setAttribute('content', darkMode ? 'black-translucent' : 'default');
     try {
       window.localStorage.setItem('cota:dark-mode:v1', darkMode ? '1' : '0');
     } catch {
@@ -444,7 +449,7 @@ export function App() {
   if (!authenticated) {
     return (
       <>
-        <Toaster position="top-center" />
+        <Toaster position="top-center" theme={darkMode ? 'dark' : 'light'} />
         <AuthPage onAuthenticated={() => setAuthenticated(true)} />
       </>
     );
@@ -452,7 +457,7 @@ export function App() {
 
   return (
     <div className="h-dvh bg-[var(--cota-bg)] text-[var(--cota-ink)] perspective-1200 overflow-hidden flex flex-col">
-      <Toaster position="top-center" />
+      <Toaster position="top-center" theme={darkMode ? 'dark' : 'light'} />
 
       {/* 180° Full-App 3D Flip for Cara B Settings */}
       <motion.div
@@ -469,7 +474,7 @@ export function App() {
             isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
         >
-          <header className="w-full max-w-md mx-auto px-5 pt-5 pb-3.5 flex items-center justify-between border-b border-[var(--cota-border)] shrink-0 bg-[var(--cota-bg)]">
+          <header className="w-full max-w-md mx-auto px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3.5 flex items-center justify-between border-b border-[var(--cota-border)] shrink-0 bg-[var(--cota-bg)]">
             <CotaLogo />
             <div className="flex items-center gap-3">
               {hasActiveBets && (
