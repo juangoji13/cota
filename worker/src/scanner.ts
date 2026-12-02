@@ -23,7 +23,7 @@ Devuelve ÚNICAMENTE un objeto JSON con EXACTAMENTE esta estructura y nombres de
       "league": "NBA" | "Premier League" | "LaLiga" | "Serie A" | "Bundesliga" | "Ligue 1" | "Primeira Liga",
       "match_name": "Equipo Local vs. Equipo Visitante",
       "player_name": "Nombre Jugador" | null,
-      "market_type": "Puntos" | "Rebotes" | "Asistencias" | "Triples" | "P+R+A" | "Total de Puntos" | "Ganador" | "Ambos anotan" | "Córners" | "Tarjetas" | "Remates al arco" | "Goles",
+      "market_type": "Puntos" | "Rebotes" | "Asistencias" | "Triples" | "P+R+A" | "Total de Puntos" | "Ganador" | "Hándicap" | "Ambos anotan" | "Córners" | "Tarjetas" | "Remates totales" | "Remates al arco" | "Atajadas" | "Goles",
       "operator": ">=" | "<=" | "=",
       "target_value": number,
       "leg_odds": number,
@@ -36,10 +36,11 @@ Devuelve ÚNICAMENTE un objeto JSON con EXACTAMENTE esta estructura y nombres de
 
 Reglas:
 1. Deduplica selecciones repetidas por solapamiento entre capturas.
-2. En NBA "Más de 222.5" es operator ">=" y target_value 222.5; "13+" o "3+" es operator ">=" y target_value 13 o 3; "Ganador" tiene operator "=", target_value 1 y player_name con el equipo elegido.
-3. Si el ticket es Freebet / Apuesta Gratis, marca is_freebet=true.
-4. Si el ticket ya está liquidado, asigna status="won"|"lost"|"cashout" y actual_payout numérico (0 si está pendiente o en vivo).
-5. Nunca devuelvas null en actual_payout (usa 0).`;
+2. En NBA: "Más de 222.5" es operator ">=" y target_value 222.5; "13+" o "3+" es operator ">=" y target_value 13 o 3; "Ganador" tiene operator "=", target_value 1 y player_name con el equipo elegido; "Hándicap" (ej. "New York Knicks -4.5") tiene market_type "Hándicap", operator ">=", target_value -4.5 y player_name "New York Knicks".
+3. En Fútbol: "Tiros al Arco" es market_type "Remates al arco"; "Atajadas de Portero" es market_type "Atajadas".
+4. Si el ticket es Freebet / Apuesta Gratis, marca is_freebet=true.
+5. Si el ticket ya está liquidado, asigna status="won"|"lost"|"cashout" y actual_payout numérico (0 si está pendiente o en vivo).
+6. Nunca devuelvas null en actual_payout (usa 0).`;
 
 export class ScannerConfigError extends Error {
   statusCode = 503;
