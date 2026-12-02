@@ -177,7 +177,13 @@ export function App() {
     const settledCredit =
       newBet.status === 'won' || newBet.status === 'cashout' ? newBet.actual_payout : 0;
     const stakeDeduction = newBet.is_freebet ? 0 : newBet.stake;
-    const netDelta = settledCredit - stakeDeduction;
+    const targetBookmaker = bookmakers.find((bk) => bk.id === newBet.bookmaker_id);
+    const currentBkBalance = targetBookmaker?.current_balance ?? 0;
+    const autoDeposit =
+      !newBet.is_freebet && newBet.stake > 0 && currentBkBalance < newBet.stake
+        ? Math.round((newBet.stake - currentBkBalance) * 100) / 100
+        : 0;
+    const netDelta = autoDeposit + settledCredit - stakeDeduction;
 
     if (netDelta !== 0) {
       setBookmakers((prev) =>
@@ -190,9 +196,19 @@ export function App() {
     }
 
     const newTxs: WalletTransaction[] = [];
+    if (autoDeposit > 0) {
+      newTxs.push({
+        id: `tx-autodep-${Date.now()}`,
+        bookmaker_id: newBet.bookmaker_id,
+        bookmaker_name: newBet.bookmaker_name,
+        type: 'deposit',
+        amount: autoDeposit,
+        created_at: new Date().toISOString(),
+      });
+    }
     if (!newBet.is_freebet && newBet.stake > 0) {
       newTxs.push({
-        id: `tx-stake-${Date.now()}`,
+        id: `tx-stake-${Date.now() + 1}`,
         bookmaker_id: newBet.bookmaker_id,
         bookmaker_name: newBet.bookmaker_name,
         bet_id: newBet.id,
@@ -203,7 +219,7 @@ export function App() {
     }
     if (settledCredit > 0) {
       newTxs.push({
-        id: `tx-payout-${Date.now() + 1}`,
+        id: `tx-payout-${Date.now() + 2}`,
         bookmaker_id: newBet.bookmaker_id,
         bookmaker_name: newBet.bookmaker_name,
         bet_id: newBet.id,
