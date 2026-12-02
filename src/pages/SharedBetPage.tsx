@@ -63,7 +63,7 @@ export function SharedBetPage({ token, initialData = null }: SharedBetPageProps)
   }, [token, initialData]);
 
   return (
-    <div className="min-h-dvh bg-white text-[#111111] px-5 py-8 max-w-md mx-auto">
+    <div className="min-h-dvh bg-[var(--cota-bg)] text-[var(--cota-ink)] px-5 py-8 max-w-md mx-auto">
       <header className="flex items-center justify-between pb-6 border-b border-[#EAEAEA]">
         <CotaLogo />
         <span className="text-xs text-[#666666]">Ticket compartido</span>
