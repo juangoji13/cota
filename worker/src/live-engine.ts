@@ -93,6 +93,27 @@ export const FootballSummarySchema = z.object({
         .default([]),
     })
     .optional(),
+  rosters: z
+    .array(
+      z.object({
+        roster: z
+          .array(
+            z.object({
+              athlete: z.object({ displayName: z.string() }),
+              stats: z
+                .array(
+                  z.object({
+                    name: z.string(),
+                    value: z.number().default(0),
+                  })
+                )
+                .default([]),
+            })
+          )
+          .default([]),
+      })
+    )
+    .optional(),
 });
 
 export const EspnScoreboardSchema = z.object({
@@ -213,12 +234,15 @@ export async function resolveMatchExternalId(
   const url =
     sport === 'nba'
       ? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
-      : `https://site.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
+      : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
 
   const raw = await fetchWithCache(
     `scoreboard:${sport}:${league}`,
     async () => {
-      const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
+      const res = await fetchFn(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8000),
+      });
       if (!res.ok) throw new Error(`ESPN scoreboard ${res.status}`);
       return res.json();
     },
@@ -260,6 +284,18 @@ export function extractNbaStat(
   const homeScore = Number(home?.score ?? 0);
   const awayScore = Number(away?.score ?? 0);
   const normalizedMarket = marketType.toLowerCase();
+
+  if (normalizedMarket.includes('hándicap') || normalizedMarket.includes('handicap')) {
+    if (playerName) {
+      const targetNorm = normalizePlayerName(playerName);
+      const homeNorm = normalizePlayerName(home?.team.displayName ?? '');
+      const awayNorm = normalizePlayerName(away?.team.displayName ?? '');
+      if (awayNorm.includes(targetNorm) || targetNorm.includes(awayNorm)) {
+        return { currentValue: awayScore - homeScore, isStarted, isFinal, found: true };
+      }
+    }
+    return { currentValue: homeScore - awayScore, isStarted, isFinal, found: true };
+  }
 
   if (normalizedMarket.includes('ganador') || normalizedMarket.includes('moneyline')) {
     if (playerName) {
@@ -339,7 +375,8 @@ function sumFootballTeamStat(summary: FootballSummary, statNames: string[]): num
 
 export function extractFootballStat(
   summary: FootballSummary,
-  marketType: string
+  marketType: string,
+  playerName?: string | null
 ): { currentValue: number; isStarted: boolean; isFinal: boolean } {
   const comp = summary.header.competitions[0];
   const state = comp?.status.type.state ?? 'pre';
@@ -350,6 +387,35 @@ export function extractFootballStat(
   const homeGoals = Number(home?.score ?? 0);
   const awayGoals = Number(away?.score ?? 0);
   const market = marketType.toLowerCase();
+
+  if (playerName && summary.rosters) {
+    const cleanTarget = normalizePlayerName(playerName).replace(/\bdibu\b/, 'emiliano');
+    for (const side of summary.rosters) {
+      for (const entry of side.roster) {
+        if (!matchPlayer(entry.athlete.displayName, cleanTarget) && !matchPlayer(entry.athlete.displayName, playerName)) {
+          continue;
+        }
+        const getVal = (statName: string) =>
+          entry.stats.find((s) => s.name === statName)?.value ?? 0;
+
+        if (market.includes('atajada') || market.includes('parada') || market.includes('save')) {
+          return { currentValue: getVal('saves'), isStarted, isFinal };
+        }
+        if (market.includes('arco')) {
+          return { currentValue: getVal('shotsOnTarget'), isStarted, isFinal };
+        }
+        if (market.includes('remate') || market.includes('tiro')) {
+          return { currentValue: getVal('totalShots'), isStarted, isFinal };
+        }
+        if (market.includes('asist')) {
+          return { currentValue: getVal('goalAssists'), isStarted, isFinal };
+        }
+        if (market.includes('gol')) {
+          return { currentValue: getVal('totalGoals'), isStarted, isFinal };
+        }
+      }
+    }
+  }
 
   if (market.includes('ambos') || market.includes('btts')) {
     return { currentValue: homeGoals > 0 && awayGoals > 0 ? 1 : 0, isStarted, isFinal };
@@ -385,6 +451,12 @@ export function evaluateLegStatus(
 ): 'pending' | 'live' | 'won' | 'lost' {
   if (!isStarted && !isFinal) {
     return 'pending';
+  }
+
+  const m = leg.market_type.toLowerCase();
+  if (m.includes('hándicap') || m.includes('handicap')) {
+    if (!isFinal) return 'live';
+    return currentValue + leg.target_value > 0 ? 'won' : 'lost';
   }
 
   if (leg.operator === '>=' && currentValue >= leg.target_value) {
@@ -482,9 +554,12 @@ export async function runLiveCycle(
         });
       } else {
         const slug = FOOTBALL_LEAGUE_SLUGS[leg.league] ?? 'eng.1';
-        const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${matchId}`;
+        const url = `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${matchId}`;
         const raw = await fetchWithCache(`football:${slug}:${matchId}`, async () => {
-          const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
+          const res = await fetchFn(url, {
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(8000),
+          });
           if (!res.ok) throw new Error(`ESPN ${res.status}`);
           return res.json();
         });
@@ -492,7 +567,11 @@ export async function runLiveCycle(
         const comp = parsed.header.competitions[0];
         const matchClock = comp?.status.type.shortDetail;
         const matchScore = comp ? formatMatchScore(comp.competitors) : undefined;
-        const { currentValue, isStarted, isFinal } = extractFootballStat(parsed, leg.market_type);
+        const { currentValue, isStarted, isFinal } = extractFootballStat(
+          parsed,
+          leg.market_type,
+          leg.player_name
+        );
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
         updates.push({
           legId: leg.id,

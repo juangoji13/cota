@@ -287,4 +287,91 @@ describe('Live Worker & Web Push (Gate 3)', () => {
       { legId: 'leg-corners', currentValue: 11, newStatus: 'won' },
     ]);
   });
+
+  it('evaluates NBA Handicap and Football goalkeeper saves (Atajadas)', async () => {
+    clearLiveCache();
+    const mockFetch = vi.fn(async (url: string) => {
+      if (url.includes('basketball/nba/summary')) {
+        return {
+          ok: true,
+          json: async () => ({
+            header: {
+              id: '401910100',
+              competitions: [
+                {
+                  status: { type: { state: 'post', shortDetail: 'Final' } },
+                  competitors: [
+                    { homeAway: 'home', score: '115', team: { displayName: 'New York Knicks', abbreviation: 'NY' } },
+                    { homeAway: 'away', score: '105', team: { displayName: 'Milwaukee Bucks', abbreviation: 'MIL' } },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          header: {
+            id: '401879222',
+            competitions: [
+              {
+                status: { type: { state: 'post', shortDetail: 'FT' } },
+                competitors: [
+                  { homeAway: 'home', score: '1', team: { displayName: 'Chelsea' } },
+                  { homeAway: 'away', score: '1', team: { displayName: 'Crystal Palace' } },
+                ],
+              },
+            ],
+          },
+          rosters: [
+            {
+              roster: [
+                {
+                  athlete: { displayName: 'Emiliano Martínez' },
+                  stats: [{ name: 'saves', value: 4 }],
+                },
+              ],
+            },
+          ],
+        }),
+      };
+    });
+
+    const updates = await runLiveCycle(
+      [
+        {
+          id: 'leg-hcap',
+          bet_id: 'bet-h',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401910100',
+          player_name: 'New York Knicks',
+          market_type: 'Hándicap',
+          operator: '>=',
+          target_value: -4.5,
+          current_value: 0,
+          status: 'pending',
+        },
+        {
+          id: 'leg-saves',
+          bet_id: 'bet-f',
+          sport: 'football',
+          league: 'Premier League',
+          match_external_id: '401879222',
+          player_name: 'Dibu Martinez',
+          market_type: 'Atajadas',
+          operator: '>=',
+          target_value: 3,
+          current_value: 0,
+          status: 'live',
+        },
+      ],
+      mockFetch as unknown as typeof fetch
+    );
+
+    expect(updates[0]).toMatchObject({ legId: 'leg-hcap', currentValue: 10, newStatus: 'won' });
+    expect(updates[1]).toMatchObject({ legId: 'leg-saves', currentValue: 4, newStatus: 'won' });
+  });
 });
