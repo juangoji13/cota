@@ -15,7 +15,9 @@ import { SettingsBackFace } from './components/SettingsBackFace';
 import { WalletView } from './components/WalletView';
 import { applyCashOut, applyVoidToLeg } from './lib/finance';
 import {
+  adjustBookmakerBalanceRemote,
   cashoutBetRemote,
+  deleteBetRemote,
   fetchRemoteAppState,
   loadLocalAppState,
   moveMoneyRemote,
@@ -29,17 +31,20 @@ import {
   updateBetRemote,
   updateLegStatusRemote,
   updatePrivacyRemote,
+  updateWeeklyLossLimitRemote,
 } from './lib/repository';
 import {
   computeMonthlyEvolution,
   computePerformanceMetrics,
   computeWalletSummary,
+  computeWeeklyNet,
+  filterBetsByPeriod,
 } from './lib/store';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { useRealtimeBets } from './lib/useRealtimeBets';
 import { AuthPage } from './pages/AuthPage';
 import { SharedBetPage } from './pages/SharedBetPage';
-import type { Bet, Bookmaker, WalletTransaction } from './types/cota';
+import type { Bet, Bookmaker, PeriodFilter, WalletTransaction } from './types/cota';
 
 const TAB_ORDER: TabKey[] = ['live', 'history', 'wallet', 'profile'];
 
@@ -84,6 +89,8 @@ export function App() {
   const [bookmakers, setBookmakers] = useState<Bookmaker[]>(initial.bookmakers);
   const [bets, setBets] = useState<Bet[]>(initial.bets);
   const [transactions, setTransactions] = useState<WalletTransaction[]>(initial.transactions);
+  const [weeklyLossLimit, setWeeklyLossLimit] = useState<number>(initial.weeklyLossLimit ?? 0);
+  const [statsPeriod, setStatsPeriod] = useState<PeriodFilter>('all');
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -92,8 +99,8 @@ export function App() {
   const [liveCountdown, setLiveCountdown] = useState(15);
 
   useEffect(() => {
-    saveLocalAppState({ bookmakers, bets, transactions, privacyMode });
-  }, [bookmakers, bets, transactions, privacyMode]);
+    saveLocalAppState({ bookmakers, bets, transactions, privacyMode, weeklyLossLimit });
+  }, [bookmakers, bets, transactions, privacyMode, weeklyLossLimit]);
 
   useEffect(() => {
     const onPopState = () => setPathname(window.location.pathname);
@@ -118,6 +125,9 @@ export function App() {
     setBets(remote.bets);
     setTransactions(remote.transactions);
     setPrivacyMode(remote.privacyMode);
+    if (typeof remote.weeklyLossLimit === 'number') {
+      setWeeklyLossLimit(remote.weeklyLossLimit);
+    }
   }, []);
 
   useEffect(() => {
@@ -157,12 +167,18 @@ export function App() {
     [bookmakers, transactions, bets]
   );
 
-  const performanceMetrics = useMemo(
-    () => computePerformanceMetrics(bookmakers, transactions, bets),
-    [bookmakers, transactions, bets]
+  const statsBets = useMemo(
+    () => filterBetsByPeriod(bets, statsPeriod),
+    [bets, statsPeriod]
   );
 
-  const monthlyEvolution = useMemo(() => computeMonthlyEvolution(bets), [bets]);
+  const performanceMetrics = useMemo(
+    () => computePerformanceMetrics(bookmakers, transactions, statsBets),
+    [bookmakers, transactions, statsBets]
+  );
+
+  const monthlyEvolution = useMemo(() => computeMonthlyEvolution(statsBets), [statsBets]);
+  const weeklyNet = useMemo(() => computeWeeklyNet(bets), [bets]);
 
   const activeBookmakerNames = useMemo(
     () => bookmakers.filter((b) => b.is_active).map((b) => b.name),
@@ -264,6 +280,69 @@ export function App() {
       );
     }
     updateBetRemote(updated).catch(() => {});
+  }
+
+  function handleAdjustBalance(bookmakerId: string, targetBalance: number) {
+    const bk = bookmakers.find((b) => b.id === bookmakerId);
+    if (!bk) return;
+    const delta = Math.round((targetBalance - bk.current_balance) * 100) / 100;
+    if (delta === 0) return;
+
+    setBookmakers((prev) =>
+      prev.map((b) => (b.id === bookmakerId ? { ...b, current_balance: targetBalance } : b))
+    );
+    setTransactions((prev) => [
+      {
+        id: `tx-adj-${Date.now()}`,
+        bookmaker_id: bookmakerId,
+        bookmaker_name: bk.name,
+        type: delta > 0 ? 'deposit' : 'withdrawal',
+        amount: Math.abs(delta),
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+    adjustBookmakerBalanceRemote(bookmakerId, targetBalance)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error ajustando saldo');
+      });
+    toast.success(`Saldo de ${bk.name} ajustado`);
+  }
+
+  function handleDeleteBet(betId: string) {
+    const target = bets.find((b) => b.id === betId);
+    if (!target) return;
+
+    const stakeBack = target.is_freebet ? 0 : target.stake;
+    const payoutBack =
+      target.status === 'won' || target.status === 'cashout' || target.status === 'void'
+        ? target.actual_payout
+        : 0;
+    const balanceDelta = stakeBack - payoutBack;
+
+    setBets((prev) => prev.filter((b) => b.id !== betId));
+    setTransactions((prev) => prev.filter((tx) => tx.bet_id !== betId));
+    if (balanceDelta !== 0) {
+      setBookmakers((prev) =>
+        prev.map((bk) =>
+          bk.id === target.bookmaker_id
+            ? { ...bk, current_balance: bk.current_balance + balanceDelta }
+            : bk
+        )
+      );
+    }
+    deleteBetRemote(betId)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error eliminando ticket');
+      });
+    toast.success('Ticket eliminado');
+  }
+
+  function handleUpdateWeeklyLossLimit(limit: number) {
+    setWeeklyLossLimit(limit);
+    updateWeeklyLossLimitRemote(limit).catch(() => {});
   }
 
   function handleMoveMoney(bookmakerId: string, type: 'deposit' | 'withdrawal', amount: number) {
@@ -539,19 +618,34 @@ export function App() {
                     }}
                   />
                 )}
-                {activeTab === 'history' && <HistoryView bets={bets} privacyMode={privacyMode} />}
+                {activeTab === 'history' && (
+                  <HistoryView
+                    bets={bets}
+                    activeBookmakers={activeBookmakerNames}
+                    privacyMode={privacyMode}
+                    onEditBet={setEditingBet}
+                    onDeleteBet={handleDeleteBet}
+                  />
+                )}
                 {activeTab === 'wallet' && (
                   <WalletView
                     summary={walletSummary}
+                    transactions={transactions}
                     privacyMode={privacyMode}
                     onTogglePrivacy={() => setPrivacyMode((v) => !v)}
                     onOpenMoveMoney={() => setMoveMoneyOpen(true)}
+                    onAdjustBalance={handleAdjustBalance}
                   />
                 )}
                 {activeTab === 'profile' && (
                   <ProfileView
                     metrics={performanceMetrics}
                     evolution={monthlyEvolution}
+                    period={statsPeriod}
+                    onChangePeriod={setStatsPeriod}
+                    weeklyNet={weeklyNet}
+                    weeklyLossLimit={weeklyLossLimit}
+                    onUpdateWeeklyLossLimit={handleUpdateWeeklyLossLimit}
                     privacyMode={privacyMode}
                     onOpenSettings={() => setIsSettingsFlipped(true)}
                   />

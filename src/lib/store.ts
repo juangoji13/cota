@@ -3,6 +3,7 @@ import type {
   Bookmaker,
   MonthlyEvolutionPoint,
   PerformanceMetrics,
+  PeriodFilter,
   SportBreakdown,
   SportType,
   TicketSizeStats,
@@ -20,6 +21,45 @@ export const DEFAULT_BOOKMAKERS: Bookmaker[] = [
 export const INITIAL_BETS: Bet[] = [];
 
 export const INITIAL_TRANSACTIONS: WalletTransaction[] = [];
+
+export function filterBetsByPeriod(
+  bets: Bet[],
+  period: PeriodFilter,
+  now = new Date()
+): Bet[] {
+  if (period === 'all') return bets;
+  const start = new Date(now);
+  if (period === '7d') {
+    start.setDate(start.getDate() - 7);
+  } else if (period === '30d') {
+    start.setDate(start.getDate() - 30);
+  } else if (period === 'year') {
+    start.setMonth(0, 1);
+    start.setHours(0, 0, 0, 0);
+  }
+  const cutoff = start.getTime();
+  return bets.filter((b) => {
+    const t = Date.parse(b.placed_at);
+    return Number.isNaN(t) || t >= cutoff;
+  });
+}
+
+export function computeWeeklyNet(bets: Bet[], now = new Date()): number {
+  const startOfWeek = new Date(now);
+  const day = startOfWeek.getDay(); // 0 = Sunday, 1 = Monday
+  const diffToMonday = day === 0 ? 6 : day - 1;
+  startOfWeek.setDate(startOfWeek.getDate() - diffToMonday);
+  startOfWeek.setHours(0, 0, 0, 0);
+  const cutoff = startOfWeek.getTime();
+
+  return bets
+    .filter((b) => {
+      if (!['won', 'lost', 'cashout', 'void'].includes(b.status)) return false;
+      const t = Date.parse(b.placed_at);
+      return !Number.isNaN(t) && t >= cutoff;
+    })
+    .reduce((sum, b) => sum + b.actual_payout - (b.is_freebet ? 0 : b.stake), 0);
+}
 
 export function computeWalletSummary(
   bookmakers: Bookmaker[],
@@ -124,11 +164,16 @@ export function computePerformanceMetrics(
     };
   });
 
-  const marketMap = new Map<string, { won: number; total: number }>();
+  const marketMap = new Map<string, { won: number; total: number; unitProfit: number }>();
   for (const leg of resolvedLegs) {
-    const entry = marketMap.get(leg.market_type) ?? { won: 0, total: 0 };
+    const entry = marketMap.get(leg.market_type) ?? { won: 0, total: 0, unitProfit: 0 };
     entry.total += 1;
-    if (leg.status === 'won') entry.won += 1;
+    if (leg.status === 'won') {
+      entry.won += 1;
+      entry.unitProfit += Math.max(0, (leg.leg_odds || 1) - 1);
+    } else {
+      entry.unitProfit -= 1;
+    }
     marketMap.set(leg.market_type, entry);
   }
 
@@ -138,8 +183,9 @@ export function computePerformanceMetrics(
       market_type,
       hit_rate: safeDivide(v.won * 100, v.total),
       total: v.total,
+      net_pct: safeDivide(v.unitProfit * 100, v.total),
     }))
-    .sort((a, b) => b.hit_rate - a.hit_rate || b.total - a.total);
+    .sort((a, b) => b.net_pct - a.net_pct || b.total - a.total);
 
   const bookmakerRanking = bookmakers
     .map((bk) => {

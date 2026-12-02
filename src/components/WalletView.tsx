@@ -1,23 +1,52 @@
 import NumberFlow from '@number-flow/react';
 import { useGesture } from '@use-gesture/react';
-import { useRef } from 'react';
+import { Pencil } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { formatAmount, formatSignedAmount } from '../lib/format';
-import type { WalletSummary } from '../types/cota';
+import type { WalletSummary, WalletTransaction, WalletTxType } from '../types/cota';
 
 interface WalletViewProps {
   summary: WalletSummary;
+  transactions: WalletTransaction[];
   privacyMode: boolean;
   onTogglePrivacy: () => void;
   onOpenMoveMoney: () => void;
+  onAdjustBalance: (bookmakerId: string, targetBalance: number) => void;
+}
+
+const TX_LABELS: Record<WalletTxType, string> = {
+  deposit: 'Depósito',
+  withdrawal: 'Retiro',
+  stake: 'Apuesta',
+  payout: 'Pago ganado',
+  cashout: 'Cash Out',
+  void_refund: 'Reembolso nulo',
+};
+
+function formatTxDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function WalletView({
   summary,
+  transactions,
   privacyMode,
   onTogglePrivacy,
   onOpenMoveMoney,
+  onAdjustBalance,
 }: WalletViewProps) {
   const holdTimer = useRef<number | null>(null);
+  const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [adjustInput, setAdjustInput] = useState('');
+  const [showAllTx, setShowAllTx] = useState(false);
 
   const bindBalanceGestures = useGesture({
     onPointerDown: () => {
@@ -39,8 +68,25 @@ export function WalletView({
     },
   });
 
+  function startAdjust(id: string, currentBalance: number) {
+    setAdjustingId(id);
+    setAdjustInput(String(Math.round(currentBalance)));
+  }
+
+  function confirmAdjust(id: string) {
+    const val = Number(adjustInput);
+    if (!Number.isFinite(val) || val < 0) {
+      toast.error('Ingresa un saldo válido (0 o mayor)');
+      return;
+    }
+    onAdjustBalance(id, val);
+    setAdjustingId(null);
+  }
+
+  const visibleTransactions = showAllTx ? transactions.slice(0, 40) : transactions.slice(0, 10);
+
   return (
-    <section className="pt-4 space-y-8">
+    <section className="pt-4 space-y-8 pb-8">
       <div
         {...bindBalanceGestures()}
         onDoubleClick={onTogglePrivacy}
@@ -79,20 +125,66 @@ export function WalletView({
             onClick={onOpenMoveMoney}
             className="text-xs font-medium text-[var(--cota-ink)] underline underline-offset-4"
           >
-            Mover dinero
+            Registrar retiro / depósito
           </button>
         </div>
         <ul className="divide-y divide-[var(--cota-border)] border-t border-b border-[var(--cota-border)]">
           {summary.by_bookmaker
             .filter((b) => b.is_active)
-            .map((bk) => (
-              <li key={bk.id} className="py-3.5 flex items-center justify-between text-sm">
-                <span className="font-medium">{bk.name}</span>
-                <span className="tabular-nums font-semibold">
-                  {formatAmount(bk.current_balance, privacyMode)}
-                </span>
-              </li>
-            ))}
+            .map((bk) => {
+              const isAdjusting = adjustingId === bk.id;
+              return (
+                <li key={bk.id} className="py-3.5">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-medium">{bk.name}</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="tabular-nums font-semibold">
+                        {formatAmount(bk.current_balance, privacyMode)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isAdjusting
+                            ? setAdjustingId(null)
+                            : startAdjust(bk.id, bk.current_balance)
+                        }
+                        aria-label={`Ajustar saldo de ${bk.name}`}
+                        className="p-1 text-[var(--cota-subtle)] hover:text-[var(--cota-ink)] transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {isAdjusting && (
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={adjustInput}
+                        onChange={(e) => setAdjustInput(e.target.value)}
+                        placeholder="Saldo real en la casa"
+                        className="flex-1 bg-[var(--cota-surface)] border border-[var(--cota-border)] rounded px-2.5 py-1.5 text-sm tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => confirmAdjust(bk.id)}
+                        className="px-3 py-1.5 rounded bg-[var(--cota-ink)] text-[var(--cota-bg)] text-xs font-medium"
+                      >
+                        Ajustar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAdjustingId(null)}
+                        className="px-2 py-1.5 text-xs text-[var(--cota-muted)]"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
         </ul>
       </div>
 
@@ -124,6 +216,59 @@ export function WalletView({
           </span>
         </li>
       </ul>
+
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xs font-medium text-[var(--cota-muted)]">Movimientos recientes</h2>
+          {transactions.length > 10 && (
+            <button
+              type="button"
+              onClick={() => setShowAllTx((v) => !v)}
+              className="text-xs text-[var(--cota-ink)] underline underline-offset-4"
+            >
+              {showAllTx ? 'Ver menos' : `Ver más (${Math.min(transactions.length, 40)})`}
+            </button>
+          )}
+        </div>
+        {visibleTransactions.length === 0 ? (
+          <p className="text-xs text-[var(--cota-muted)] py-4 border-t border-b border-[var(--cota-border)]">
+            Sin movimientos registrados aún.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--cota-border)] border-t border-b border-[var(--cota-border)]">
+            {visibleTransactions.map((tx) => {
+              const isCredit =
+                tx.type === 'deposit' ||
+                tx.type === 'payout' ||
+                tx.type === 'cashout' ||
+                tx.type === 'void_refund';
+              const signed = isCredit ? tx.amount : -Math.abs(tx.amount);
+              return (
+                <li key={tx.id} className="py-3 flex items-center justify-between text-sm">
+                  <div>
+                    <p className="font-medium">{TX_LABELS[tx.type] ?? tx.type}</p>
+                    <p className="text-xs text-[var(--cota-muted)]">
+                      {tx.bookmaker_name ?? 'Casa'}
+                      {tx.created_at ? ` · ${formatTxDate(tx.created_at)}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`tabular-nums font-medium ${
+                      tx.type === 'deposit' || tx.type === 'payout' || tx.type === 'cashout'
+                        ? 'text-[#10B981]'
+                        : tx.type === 'withdrawal'
+                          ? 'text-[#EF4444]'
+                          : 'text-[var(--cota-ink)]'
+                    }`}
+                  >
+                    {formatSignedAmount(signed, privacyMode)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

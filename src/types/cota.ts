@@ -1,5 +1,7 @@
 export type BookmakerName = 'BetPlay' | 'RushBet' | 'Betano' | string;
 
+export type PeriodFilter = '7d' | '30d' | 'year' | 'all';
+
 export type BetStatus = 'pending' | 'live' | 'won' | 'lost' | 'cashout' | 'void';
 export type LegStatus = 'pending' | 'live' | 'won' | 'lost' | 'void';
 export type SportType = 'nba' | 'football' | 'baseball';
@@ -129,8 +131,8 @@ export interface PerformanceMetrics {
   baseball_hit_rate_pct: number;
   sport_breakdown: SportBreakdown[];
   ticket_size_breakdown: TicketSizeStats[];
-  best_market: { market_type: string; hit_rate: number; total: number } | null;
-  weak_market: { market_type: string; hit_rate: number; total: number } | null;
+  best_market: { market_type: string; hit_rate: number; total: number; net_pct: number } | null;
+  weak_market: { market_type: string; hit_rate: number; total: number; net_pct: number } | null;
   bookmaker_ranking: Array<{ name: string; net_profit: number; total_bets: number }>;
   freebet_profit: number;
   current_streak?: number;
