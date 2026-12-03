@@ -75,7 +75,7 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
       .from('wallet_transactions')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(100),
+      .limit(1000),
     supabase.from('profiles').select('privacy_mode, weekly_loss_limit').eq('id', userRes.user.id).single(),
   ]);
 
@@ -186,19 +186,24 @@ export async function settleBetLostRemote(betId: string): Promise<void> {
     .eq('id', betId);
 }
 
+export async function voidBetRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase.rpc('void_bet_refund', { p_bet_id: betId });
+  if (error) throw new Error(error.message);
+}
+
 export async function updateBetRemote(bet: Bet): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  await supabase
-    .from('bets')
-    .update({
-      stake: bet.stake,
-      total_odds: bet.total_odds,
-      potential_payout: bet.potential_payout,
-      status: bet.status,
-      actual_payout: bet.actual_payout,
-      settled_at: bet.settled_at ?? null,
-    })
-    .eq('id', bet.id);
+  const { error } = await supabase.rpc('update_bet_details', {
+    p_bet_id: bet.id,
+    p_stake: bet.stake,
+    p_total_odds: bet.total_odds,
+    p_potential_payout: bet.potential_payout,
+    p_status: bet.status,
+    p_actual_payout: bet.actual_payout,
+    p_settled_at: bet.settled_at ?? null,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export async function toggleBookmakerRemote(bookmakerId: string, isActive: boolean): Promise<void> {
