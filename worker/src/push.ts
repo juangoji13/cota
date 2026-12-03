@@ -29,7 +29,7 @@ export function formatHumanizedPushMessage(params: {
   if (params.event === 'leg_lost') {
     return {
       title: 'COTA',
-      body: `Se cayó el parlay en los ${target} ${market} de ${subject}`,
+      body: `Se cayó el ticket en ${market} de ${subject} (${target})`,
     };
   }
 
@@ -45,6 +45,78 @@ export function formatHumanizedPushMessage(params: {
   return {
     title: 'COTA',
     body: `${subject} cumplió los ${target} ${market}. ${suffix}`,
+  };
+}
+
+function extractPhaseToken(clock: string | null | undefined, sport: string): string {
+  const c = (clock ?? '').trim();
+  if (!c) return '';
+  if (/halftime|\bht\b/i.test(c)) return 'HT';
+  if (/end of 1st/i.test(c)) return 'END_1';
+  if (/end of 2nd/i.test(c)) return 'END_2';
+  if (/end of 3rd/i.test(c)) return 'END_3';
+  if (/end of 4th/i.test(c)) return 'END_4';
+  if (/\bOT\b|overtime|\bET\b/i.test(c)) return 'OT';
+  if (sport === 'nba') {
+    if (/-\s*1st|\b1st\b/i.test(c)) return 'Q1';
+    if (/-\s*2nd|\b2nd\b/i.test(c)) return 'Q2';
+    if (/-\s*3rd|\b3rd\b/i.test(c)) return 'Q3';
+    if (/-\s*4th|\b4th\b/i.test(c)) return 'Q4';
+  }
+  if (sport === 'football') {
+    if (/\b2H\b/i.test(c)) return '2H';
+    if (/\b1H\b/i.test(c)) return '1H';
+    const minMatch = c.match(/^(\d{1,3})'/);
+    if (minMatch) {
+      const min = Number(minMatch[1]);
+      return min > 45 ? '2H' : '1H';
+    }
+  }
+  return '';
+}
+
+export function detectMatchPhasePush(params: {
+  sport: 'nba' | 'football' | 'baseball';
+  matchName: string;
+  prevStatus: string;
+  newStatus: string;
+  prevClock?: string | null;
+  newClock?: string | null;
+  matchScore?: string | null;
+}): { key: string; title: string; body: string } | null {
+  const score = params.matchScore ? ` (${params.matchScore})` : '';
+
+  if (params.prevStatus === 'pending' && params.newStatus === 'live') {
+    return {
+      key: 'START',
+      title: 'COTA · Partido en juego',
+      body: `Comenzó ${params.matchName}${score}`,
+    };
+  }
+
+  const prevPhase = extractPhaseToken(params.prevClock, params.sport);
+  const nextPhase = extractPhaseToken(params.newClock, params.sport);
+  if (!nextPhase || prevPhase === nextPhase) return null;
+
+  const labels: Record<string, string> = {
+    END_1: `Fin del 1er cuarto · ${params.matchName}${score}`,
+    END_2: `Medio tiempo · ${params.matchName}${score}`,
+    END_3: `Fin del 3er cuarto · ${params.matchName}${score}`,
+    END_4: `Fin del 4to cuarto · ${params.matchName}${score}`,
+    HT: `Entretiempo · ${params.matchName}${score}`,
+    Q2: `Inició el 2do cuarto · ${params.matchName}${score}`,
+    Q3: `Volvieron al 3er cuarto · ${params.matchName}${score}`,
+    Q4: `Inició el 4to cuarto · ${params.matchName}${score}`,
+    '2H': `Volvieron al 2do tiempo · ${params.matchName}${score}`,
+    OT: `Tiempo extra · ${params.matchName}${score}`,
+  };
+
+  const body = labels[nextPhase];
+  if (!body) return null;
+  return {
+    key: nextPhase,
+    title: 'COTA · En vivo',
+    body,
   };
 }
 
