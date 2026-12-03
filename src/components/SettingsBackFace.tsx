@@ -1,4 +1,14 @@
-import { ArrowLeft, Copy } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bell,
+  Copy,
+  EyeOff,
+  KeyRound,
+  LogOut,
+  Moon,
+  ScanFace,
+  Send,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -14,6 +24,33 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
     output[i] = raw.charCodeAt(i);
   }
   return output;
+}
+
+interface ToggleSwitchProps {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+}
+
+function ToggleSwitch({ checked, onChange, label }: ToggleSwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+        checked ? 'bg-[#10B981]' : 'bg-white/20'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+          checked ? 'translate-x-6' : 'translate-x-1'
+        }`}
+      />
+    </button>
+  );
 }
 
 interface SettingsBackFaceProps {
@@ -38,6 +75,8 @@ export function SettingsBackFace({
   onClose,
 }: SettingsBackFaceProps) {
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
   const [faceIdEnabled, setFaceIdEnabled] = useState(() => {
     try {
       return Boolean(window.localStorage.getItem('cota:faceid-cred-id:v1'));
@@ -46,6 +85,41 @@ export function SettingsBackFace({
     }
   });
   const [inviteCode, setInviteCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function checkExistingPush() {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+      if (Notification.permission !== 'granted') return;
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (!cancelled && sub) {
+          setPushEnabled(true);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    checkExistingPush();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    supabase
+      .from('invite_codes')
+      .select('code')
+      .is('used_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.code) setInviteCode(data.code);
+      });
+  }, []);
 
   async function handleToggleFaceId() {
     if (faceIdEnabled) {
@@ -91,160 +165,246 @@ export function SettingsBackFace({
     }
   }
 
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
-    supabase
-      .from('invite_codes')
-      .select('code')
-      .is('used_at', null)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.code) setInviteCode(data.code);
-      });
-  }, []);
+  async function resolveVapidKey(workerUrl: string): Promise<string> {
+    const envKey = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim();
+    if (envKey && !envKey.includes('your-vapid-public-key')) {
+      return envKey;
+    }
+    const res = await fetch(`${workerUrl}/api/push/vapid-key`);
+    if (!res.ok) throw new Error('El servidor no tiene clave VAPID configurada');
+    const data = (await res.json()) as { publicKey?: string };
+    if (!data.publicKey) throw new Error('Clave VAPID vacía en servidor');
+    return data.publicKey;
+  }
 
   async function handleEnablePush() {
-    if (!('Notification' in window)) {
-      toast.error('Este navegador no soporta alertas Push');
+    if (pushBusy) return;
+    if (!('Notification' in window) || !('PushManager' in window)) {
+      toast.error('En iPhone, instala COTA en tu Pantalla de inicio para activar Push');
       return;
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') {
-      toast.error('Permiso de notificaciones denegado');
+    if (!('serviceWorker' in navigator)) {
+      toast.error('Service Worker no disponible en este navegador');
       return;
     }
 
+    setPushBusy(true);
     try {
-      const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
-      if (
-        'serviceWorker' in navigator &&
-        vapidPublicKey &&
-        !vapidPublicKey.includes('your-vapid-public-key')
-      ) {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.subscribe({
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        toast.error('Permiso de notificaciones denegado en el sistema');
+        return;
+      }
+
+      const workerUrl = (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
+      const vapidPublicKey = await resolveVapidKey(workerUrl);
+
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-        });
+        }));
 
-        if (isSupabaseConfigured && supabase) {
-          const { data: sessionData } = await supabase.auth.getSession();
-          const token = sessionData.session?.access_token;
-          const userId = sessionData.session?.user.id;
-          if (token && userId) {
-            const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
-            await fetch(`${workerUrl}/api/push/subscribe`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({ userId, subscription: sub.toJSON() }),
-            });
-          }
+      if (isSupabaseConfigured && supabase) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        const userId = sessionData.session?.user.id;
+        if (!token || !userId) {
+          throw new Error('Inicia sesión nuevamente para registrar el dispositivo');
+        }
+        const res = await fetch(`${workerUrl}/api/push/subscribe`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ userId, subscription: sub.toJSON() }),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errBody.error || 'Error guardando suscripción en servidor');
         }
       }
+
       setPushEnabled(true);
-      toast.success('Alertas Push activadas');
-    } catch {
-      setPushEnabled(true);
-      toast.success('Permiso Push concedido en este dispositivo');
+      toast.success('Notificaciones Push activadas y sincronizadas');
+    } catch (err) {
+      setPushEnabled(false);
+      toast.error(err instanceof Error ? err.message : 'No se pudieron activar las notificaciones');
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleTestPush() {
+    if (testingPush || !isSupabaseConfigured || !supabase) return;
+    setTestingPush(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Sesión no encontrada');
+
+      const workerUrl = (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
+      const res = await fetch(`${workerUrl}/api/push/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; sent?: number };
+      if (!res.ok) {
+        throw new Error(body.error || 'Error enviando notificación de prueba');
+      }
+      toast.success(`Prueba enviada (${body.sent ?? 1} dispositivo)`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Falló la prueba Push');
+    } finally {
+      setTestingPush(false);
     }
   }
 
   return (
-    <div className="min-h-dvh bg-[#111111] text-white px-5 py-8 max-w-md mx-auto flex flex-col justify-between">
+    <div className="min-h-dvh bg-[#0B0B0C] text-white px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] max-w-md mx-auto flex flex-col justify-between">
       <div>
-        <header className="flex items-center justify-between pb-6 border-b border-white/15">
+        <header className="flex items-center justify-between pb-5 border-b border-white/10">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 text-sm text-white/80 hover:text-white"
+            className="inline-flex items-center gap-2 text-sm text-white/80 hover:text-white transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Volver</span>
           </button>
-          <span className="text-xs tracking-[0.16em] uppercase text-white/60">Configuración</span>
+          <span className="text-xs font-medium tracking-[0.16em] uppercase text-white/50">
+            Configuración
+          </span>
         </header>
 
-        <div className="mt-6 space-y-8">
-          <section className="space-y-3">
-            <h2 className="text-xs text-white/50">Alertas Push iOS</h2>
-            <div className="flex items-center justify-between py-3 border-b border-white/15">
-              <span className="text-sm">Notificaciones en vivo</span>
-              <button
-                type="button"
-                onClick={handleEnablePush}
-                className={`text-xs font-medium px-3 py-1.5 rounded-full ${
-                  pushEnabled ? 'bg-[#10B981] text-[#111111]' : 'bg-white text-[#111111]'
-                }`}
-              >
-                {pushEnabled ? 'Activas' : 'Activar'}
-              </button>
+        <div className="mt-6 space-y-6">
+          {/* Push Notifications Card */}
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+              Alertas en vivo
+            </h2>
+            <div className="rounded-2xl bg-[#161618] border border-white/10 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center text-[#10B981]">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">Notificaciones Push</p>
+                    <p className="text-xs text-white/50">
+                      {pushEnabled ? 'Dispositivo suscrito' : 'Aviso al acertar o ganar'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={handleEnablePush}
+                  className={`text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors ${
+                    pushEnabled
+                      ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30'
+                      : 'bg-white text-[#0B0B0C]'
+                  }`}
+                >
+                  {pushBusy ? 'Activando...' : pushEnabled ? 'Activas' : 'Activar'}
+                </button>
+              </div>
+
+              {pushEnabled && (
+                <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
+                  <span className="text-xs text-white/50">Verificar entrega en este equipo</span>
+                  <button
+                    type="button"
+                    disabled={testingPush}
+                    onClick={handleTestPush}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white"
+                  >
+                    <Send className="w-3 h-3" />
+                    <span>{testingPush ? 'Enviando...' : 'Probar alerta'}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-xs text-white/50">Casas de apuestas</h2>
-            <ul className="divide-y divide-white/15 border-t border-b border-white/15">
+          {/* Preferences Card */}
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+              Apariencia y seguridad
+            </h2>
+            <div className="rounded-2xl bg-[#161618] border border-white/10 divide-y divide-white/10">
+              <div className="px-4 py-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Moon className="w-4 h-4 text-white/60" />
+                  <span className="text-sm">Modo oscuro</span>
+                </div>
+                <ToggleSwitch checked={darkMode} onChange={onToggleDarkMode} label="Modo oscuro" />
+              </div>
+
+              <div className="px-4 py-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <EyeOff className="w-4 h-4 text-white/60" />
+                  <span className="text-sm">Ocultar montos por defecto</span>
+                </div>
+                <ToggleSwitch
+                  checked={privacyDefault}
+                  onChange={onTogglePrivacyDefault}
+                  label="Ocultar montos por defecto"
+                />
+              </div>
+
+              <div className="px-4 py-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <ScanFace className="w-4 h-4 text-white/60" />
+                  <div>
+                    <p className="text-sm">Face ID</p>
+                    <p className="text-[11px] text-white/45">Acceso rápido local</p>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={faceIdEnabled}
+                  onChange={handleToggleFaceId}
+                  label="Desbloqueo con Face ID"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Bookmakers Card */}
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+              Casas activas
+            </h2>
+            <div className="rounded-2xl bg-[#161618] border border-white/10 divide-y divide-white/10">
               {bookmakers.map((bk) => (
-                <li key={bk.id}>
-                  <label className="py-3.5 flex items-center justify-between text-sm cursor-pointer">
-                    <span>{bk.name}</span>
-                    <input
-                      type="checkbox"
-                      checked={bk.is_active}
-                      onChange={() => onToggleBookmaker(bk.id)}
-                      className="accent-[#10B981] w-4 h-4"
-                    />
-                  </label>
-                </li>
+                <div key={bk.id} className="px-4 py-3.5 flex items-center justify-between">
+                  <span className="text-sm">{bk.name}</span>
+                  <ToggleSwitch
+                    checked={bk.is_active}
+                    onChange={() => onToggleBookmaker(bk.id)}
+                    label={`Activar ${bk.name}`}
+                  />
+                </div>
               ))}
-            </ul>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-xs text-white/50">Privacidad y Seguridad</h2>
-            <label className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
-              <span>Modo oscuro</span>
-              <input
-                type="checkbox"
-                checked={darkMode}
-                onChange={onToggleDarkMode}
-                className="accent-[#10B981] w-4 h-4"
-              />
-            </label>
-            <label className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
-              <span>Ocultar montos por defecto</span>
-              <input
-                type="checkbox"
-                checked={privacyDefault}
-                onChange={onTogglePrivacyDefault}
-                className="accent-[#10B981] w-4 h-4"
-              />
-            </label>
-            <div className="flex items-center justify-between py-3 border-b border-white/15">
-              <span className="text-sm">Desbloqueo con Face ID</span>
-              <button
-                type="button"
-                onClick={handleToggleFaceId}
-                className={`text-xs font-medium px-3 py-1.5 rounded-full ${
-                  faceIdEnabled ? 'bg-[#10B981] text-[#111111]' : 'bg-white text-[#111111]'
-                }`}
-              >
-                {faceIdEnabled ? 'Activo' : 'Activar'}
-              </button>
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-xs text-white/50">Códigos de invitación</h2>
-            <div className="flex items-center justify-between py-3 border-b border-white/15 text-sm">
-              <span className="font-mono text-xs text-white/80">
-                {inviteCode ?? 'Sin códigos disponibles'}
-              </span>
+          {/* Invite Code Card */}
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+              Invitación
+            </h2>
+            <div className="rounded-2xl bg-[#161618] border border-white/10 px-4 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <KeyRound className="w-4 h-4 text-white/60" />
+                <span className="font-mono text-xs text-white/80">
+                  {inviteCode ?? 'Sin códigos disponibles'}
+                </span>
+              </div>
               {inviteCode && (
                 <button
                   type="button"
@@ -252,7 +412,7 @@ export function SettingsBackFace({
                     navigator.clipboard?.writeText(inviteCode).catch(() => {});
                     toast.success('Código copiado');
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs text-white/80"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copiar</span>
@@ -263,13 +423,14 @@ export function SettingsBackFace({
         </div>
       </div>
 
-      <div className="pt-8 border-t border-white/15">
+      <div className="pt-8">
         <button
           type="button"
           onClick={onSignOut}
-          className="w-full py-3 text-sm text-[#EF4444] font-medium text-center"
+          className="w-full py-3.5 rounded-2xl bg-[#EF4444]/10 border border-[#EF4444]/20 text-sm text-[#EF4444] font-medium inline-flex items-center justify-center gap-2 hover:bg-[#EF4444]/15 transition-colors"
         >
-          Cerrar sesión
+          <LogOut className="w-4 h-4" />
+          <span>Cerrar sesión</span>
         </button>
       </div>
     </div>
