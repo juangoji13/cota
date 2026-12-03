@@ -129,6 +129,7 @@ export async function placeBetRemote(bet: Bet): Promise<string | null> {
     p_potential_payout: bet.potential_payout,
     p_actual_payout: bet.actual_payout,
     p_legs: bet.legs,
+    p_groups: bet.groups ?? [],
   });
   if (error) throw new Error(error.message);
   return typeof data === 'string' ? data : null;

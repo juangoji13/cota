@@ -1,8 +1,9 @@
 import { ChevronDown, ChevronUp, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { groupBetLegs } from '../lib/finance';
 import { formatAmount, formatOdds, formatSignedAmount } from '../lib/format';
 import { filterBetsByPeriod } from '../lib/store';
-import type { Bet, PeriodFilter } from '../types/cota';
+import type { Bet, BetLeg, PeriodFilter } from '../types/cota';
 
 interface HistoryViewProps {
   bets: Bet[];
@@ -219,45 +220,69 @@ export function HistoryView({
                 {isExpanded && (
                   <div className="mt-3 pt-2 border-t border-[var(--cota-border)]">
                     <ul className="divide-y divide-[var(--cota-border)]">
-                      {bet.legs.map((leg) => {
-                        const legWon = leg.status === 'won';
-                        const legLost = leg.status === 'lost';
-                        const legVoid = leg.status === 'void';
-                        return (
-                          <li
-                            key={leg.id}
-                            className="py-2 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-[var(--cota-muted)] truncate">
-                                {leg.match_name}
-                                {leg.match_clock ? ` · ${leg.match_clock}` : ''}
-                                {leg.match_score ? ` · ${leg.match_score}` : ''}
-                              </p>
-                              <p
-                                className={`mt-0.5 text-sm font-medium ${
-                                  legWon
-                                    ? 'text-[#10B981]'
-                                    : legLost
-                                      ? 'text-[#EF4444]'
-                                      : legVoid
-                                        ? 'text-[var(--cota-subtle)] line-through'
-                                        : 'text-[var(--cota-ink)]'
-                                }`}
-                              >
-                                {leg.player_name ? `${leg.player_name} · ` : ''}
-                                {leg.market_type}{' '}
-                                {leg.operator === '=' ? '' : `${leg.operator} ${leg.target_value}`}
-                              </p>
-                              {leg.operator !== '=' && (
-                                <p className="text-[11px] text-[var(--cota-muted)] tabular-nums">
-                                  {leg.current_value} / {leg.target_value}
+                      {groupBetLegs(bet).map((item) => {
+                        const renderHistoryLeg = (leg: BetLeg, hideOdds = false) => {
+                          const legWon = leg.status === 'won';
+                          const legLost = leg.status === 'lost';
+                          const legVoid = leg.status === 'void';
+                          return (
+                            <li
+                              key={leg.id}
+                              className="py-2 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-[var(--cota-muted)] truncate">
+                                  {leg.match_name}
+                                  {leg.match_clock ? ` · ${leg.match_clock}` : ''}
+                                  {leg.match_score ? ` · ${leg.match_score}` : ''}
                                 </p>
+                                <p
+                                  className={`mt-0.5 text-sm font-medium ${
+                                    legWon
+                                      ? 'text-[#10B981]'
+                                      : legLost
+                                        ? 'text-[#EF4444]'
+                                        : legVoid
+                                          ? 'text-[var(--cota-subtle)] line-through'
+                                          : 'text-[var(--cota-ink)]'
+                                  }`}
+                                >
+                                  {leg.player_name ? `${leg.player_name} · ` : ''}
+                                  {leg.market_type}{' '}
+                                  {leg.operator === '=' ? '' : `${leg.operator} ${leg.target_value}`}
+                                </p>
+                                {leg.operator !== '=' && (
+                                  <p className="text-[11px] text-[var(--cota-muted)] tabular-nums">
+                                    {leg.current_value} / {leg.target_value}
+                                  </p>
+                                )}
+                              </div>
+                              {!hideOdds && (
+                                <span className="text-xs font-semibold tabular-nums shrink-0 text-[var(--cota-ink)]">
+                                  {formatOdds(leg.leg_odds)}
+                                </span>
                               )}
+                            </li>
+                          );
+                        };
+
+                        if (item.type === 'single') {
+                          return renderHistoryLeg(item.leg, false);
+                        }
+
+                        return (
+                          <li key={item.id} className="py-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-[var(--cota-ink)] truncate">
+                                Bet Builder · {item.matchName}
+                              </span>
+                              <span className="text-xs font-semibold tabular-nums shrink-0 text-[var(--cota-ink)]">
+                                {formatOdds(item.groupOdds)}
+                              </span>
                             </div>
-                            <span className="text-xs font-semibold tabular-nums shrink-0 text-[var(--cota-ink)]">
-                              {formatOdds(leg.leg_odds)}
-                            </span>
+                            <ul className="pl-3 border-l-2 border-[var(--cota-border)] divide-y divide-[var(--cota-border)]">
+                              {item.legs.map((leg) => renderHistoryLeg(leg, true))}
+                            </ul>
                           </li>
                         );
                       })}
