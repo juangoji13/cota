@@ -74,6 +74,7 @@ async function requireAuth(
     res.status(401).json({ error: 'Sesión inválida' });
     return;
   }
+  (req as express.Request & { userId?: string }).userId = data.user.id;
   next();
 }
 
@@ -137,6 +138,15 @@ app.post('/api/live/trigger', rateLimit(20, 60_000), requireAuth, async (_req, r
   }
 });
 
+app.get('/api/push/vapid-key', (_req, res) => {
+  const publicKey = process.env.VAPID_PUBLIC_KEY || '';
+  if (!publicKey || publicKey === 'your-vapid-public-key') {
+    res.status(503).json({ error: 'VAPID no configurado en el servidor' });
+    return;
+  }
+  res.json({ publicKey });
+});
+
 app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   try {
     const parsed = PushSubscribeSchema.parse(req.body);
@@ -160,6 +170,60 @@ app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, 
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Suscripción inválida';
     res.status(400).json({ error: message });
+  }
+});
+
+app.post('/api/push/test', rateLimit(10, 60_000), requireAuth, async (req, res) => {
+  try {
+    if (!supabaseAdmin) {
+      res.status(503).json({ error: 'Supabase no configurado en worker' });
+      return;
+    }
+    const userId = (req as express.Request & { userId?: string }).userId;
+    if (!userId) {
+      res.status(401).json({ error: 'Usuario no identificado' });
+      return;
+    }
+
+    const { data: subs, error } = await supabaseAdmin
+      .from('push_subscriptions')
+      .select('endpoint, p256dh, auth')
+      .eq('user_id', userId);
+
+    if (error) throw error;
+    if (!subs || subs.length === 0) {
+      res.status(404).json({ error: 'No hay dispositivos suscritos para este usuario' });
+      return;
+    }
+
+    let sent = 0;
+    let failed = 0;
+    const payload = {
+      title: 'COTA · Alerta de prueba',
+      body: 'Las notificaciones en vivo están funcionando correctamente.',
+      url: '/',
+    };
+
+    for (const sub of subs) {
+      const result = await sendWebPush(sub, payload);
+      if (result.sent) {
+        sent += 1;
+      } else {
+        failed += 1;
+        if (result.gone) {
+          await supabaseAdmin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+        }
+      }
+    }
+
+    if (sent === 0) {
+      res.status(502).json({ error: 'No se pudo entregar la notificación push', sent, failed });
+      return;
+    }
+    res.json({ ok: true, sent, failed });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Error enviando prueba push';
+    res.status(500).json({ error: message });
   }
 });
 
