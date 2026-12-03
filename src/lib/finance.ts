@@ -112,3 +112,58 @@ export function calculateRealStakeSum(bets: Pick<Bet, 'is_freebet' | 'stake'>[])
     .filter((b) => !b.is_freebet)
     .reduce((sum, b) => sum + (Number.isFinite(b.stake) ? b.stake : 0), 0);
 }
+
+export type GroupedLegItem =
+  | { type: 'single'; leg: BetLeg }
+  | {
+      type: 'bet_builder';
+      id: string;
+      matchName: string;
+      groupOdds: number;
+      legs: BetLeg[];
+    };
+
+export function groupBetLegs(bet: Bet): GroupedLegItem[] {
+  const groupMap = new Map((bet.groups ?? []).map((g) => [g.id, g]));
+  const items: GroupedLegItem[] = [];
+  const addedGroups = new Set<string>();
+
+  // Check if all legs belong to a single match with <= 1.01 odds and no explicit groups
+  const hasExplicitGroups = (bet.groups ?? []).some((g) => g.is_bet_builder);
+  if (!hasExplicitGroups && bet.legs.length >= 2) {
+    const uniqueMatches = new Set(bet.legs.map((l) => l.match_name.trim().toLowerCase()));
+    if (uniqueMatches.size === 1 && bet.legs.every((l) => l.leg_odds <= 1.01)) {
+      return [
+        {
+          type: 'bet_builder',
+          id: `${bet.id}-bb-auto`,
+          matchName: bet.legs[0].match_name,
+          groupOdds: bet.total_odds,
+          legs: bet.legs,
+        },
+      ];
+    }
+  }
+
+  for (const leg of bet.legs) {
+    if (leg.group_id && groupMap.has(leg.group_id)) {
+      const grp = groupMap.get(leg.group_id)!;
+      if (grp.is_bet_builder) {
+        if (!addedGroups.has(grp.id)) {
+          addedGroups.add(grp.id);
+          items.push({
+            type: 'bet_builder',
+            id: grp.id,
+            matchName: grp.match_name || leg.match_name,
+            groupOdds: grp.group_odds,
+            legs: bet.legs.filter((l) => l.group_id === grp.id),
+          });
+        }
+        continue;
+      }
+    }
+    items.push({ type: 'single', leg });
+  }
+
+  return items;
+}
