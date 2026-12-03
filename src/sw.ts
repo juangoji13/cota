@@ -12,7 +12,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => (urls.length > 0 ? cache.addAll(urls) : Promise.resolve()))
+      .then((cache) =>
+        Promise.allSettled(urls.map((u) => cache.add(u).catch(() => undefined)))
+      )
       .then(() => self.skipWaiting())
   );
 });
