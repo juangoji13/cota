@@ -5,7 +5,7 @@ import {
   runLiveCycle,
   type LiveLegInput,
 } from './live-engine.js';
-import { formatHumanizedPushMessage, sendWebPush } from './push.js';
+import { detectMatchPhasePush, formatHumanizedPushMessage, sendWebPush } from './push.js';
 
 describe('Live Worker & Web Push (Gate 3)', () => {
   it('stays in sleep mode with 0 network requests when there are no active legs', async () => {
@@ -574,5 +574,65 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     expect(updates[3]).toMatchObject({ legId: 'leg-fut-ga', currentValue: 1, newStatus: 'won' });
     expect(updates[4]).toMatchObject({ legId: 'leg-mlb-rl', currentValue: 3, newStatus: 'won' });
     expect(updates[5]).toMatchObject({ legId: 'leg-mlb-k', currentValue: 8, newStatus: 'won' });
+  });
+
+  it('detects match start, breaks, and period resumptions and formats remainingLegs accurately', () => {
+    const startPush = detectMatchPhasePush({
+      sport: 'nba',
+      matchName: 'Clippers vs. Timberwolves',
+      prevStatus: 'pending',
+      newStatus: 'live',
+      prevClock: null,
+      newClock: '11:45 - 1st',
+      matchScore: 'LAC 2 - MIN 0',
+    });
+    expect(startPush?.key).toBe('START');
+    expect(startPush?.body).toContain('Comenzó Clippers vs. Timberwolves');
+
+    const htPush = detectMatchPhasePush({
+      sport: 'nba',
+      matchName: 'Clippers vs. Timberwolves',
+      prevStatus: 'live',
+      newStatus: 'live',
+      prevClock: '0:04 - 2nd',
+      newClock: 'Halftime',
+      matchScore: 'LAC 54 - MIN 51',
+    });
+    expect(htPush?.key).toBe('HT');
+    expect(htPush?.body).toContain('Entretiempo');
+
+    const q3Push = detectMatchPhasePush({
+      sport: 'nba',
+      matchName: 'Clippers vs. Timberwolves',
+      prevStatus: 'live',
+      newStatus: 'live',
+      prevClock: 'Halftime',
+      newClock: '11:30 - 3rd',
+      matchScore: 'LAC 56 - MIN 51',
+    });
+    expect(q3Push?.key).toBe('Q3');
+    expect(q3Push?.body).toContain('Volvieron al 3er cuarto');
+
+    const secondHalfPush = detectMatchPhasePush({
+      sport: 'football',
+      matchName: 'Liverpool vs. Chelsea',
+      prevStatus: 'live',
+      newStatus: 'live',
+      prevClock: 'HT',
+      newClock: "46'",
+      matchScore: 'LIV 1 - CHE 0',
+    });
+    expect(secondHalfPush?.key).toBe('2H');
+    expect(secondHalfPush?.body).toContain('Volvieron al 2do tiempo');
+
+    const msgWithRemaining = formatHumanizedPushMessage({
+      event: 'leg_won',
+      subjectName: 'Darius Garland',
+      targetValue: 2,
+      marketLabel: 'triples',
+      remainingLegs: 3,
+    });
+    expect(msgWithRemaining.body).toContain('Faltan 3 líneas');
+    expect(msgWithRemaining.body).not.toContain('Todas las líneas');
   });
 });
