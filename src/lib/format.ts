@@ -45,3 +45,10 @@ export function safeDivide(numerator: number, denominator: number): number {
   const result = numerator / denominator;
   return Number.isFinite(result) ? result : 0;
 }
+
+export function parseColombianMoneyInput(raw: string): number {
+  const digitsOnly = raw.replace(/\D/g, '');
+  if (!digitsOnly) return 0;
+  const val = Number(digitsOnly);
+  return Number.isFinite(val) ? val : 0;
+}
