@@ -26,6 +26,42 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, errorMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(() => reject(new Error(errorMessage)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(id);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(id);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  ms: number,
+  timeoutMessage: string
+): Promise<Response> {
+  const controller = new AbortController();
+  const id = window.setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(timeoutMessage);
+    }
+    throw err;
+  } finally {
+    clearTimeout(id);
+  }
+}
+
 interface ToggleSwitchProps {
   checked: boolean;
   onChange: () => void;
@@ -76,6 +112,7 @@ export function SettingsBackFace({
 }: SettingsBackFaceProps) {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
   const [testingPush, setTestingPush] = useState(false);
   const [faceIdEnabled, setFaceIdEnabled] = useState(() => {
     try {
@@ -170,7 +207,12 @@ export function SettingsBackFace({
     if (envKey && !envKey.includes('your-vapid-public-key')) {
       return envKey;
     }
-    const res = await fetch(`${workerUrl}/api/push/vapid-key`);
+    const res = await fetchWithTimeout(
+      `${workerUrl}/api/push/vapid-key`,
+      undefined,
+      8000,
+      'El servidor de alertas no respondió a tiempo'
+    );
     if (!res.ok) throw new Error('El servidor no tiene clave VAPID configurada');
     const data = (await res.json()) as { publicKey?: string };
     if (!data.publicKey) throw new Error('Clave VAPID vacía en servidor');
@@ -179,34 +221,60 @@ export function SettingsBackFace({
 
   async function handleEnablePush() {
     if (pushBusy) return;
+    setPushError(null);
     if (!('Notification' in window) || !('PushManager' in window)) {
-      toast.error('En iPhone, instala COTA en tu Pantalla de inicio para activar Push');
+      const msg = 'En iPhone, instala COTA en tu Pantalla de inicio para activar Push';
+      setPushError(msg);
+      toast.error(msg);
       return;
     }
     if (!('serviceWorker' in navigator)) {
-      toast.error('Service Worker no disponible en este navegador');
+      const msg = 'Service Worker no disponible en este navegador';
+      setPushError(msg);
+      toast.error(msg);
       return;
     }
 
     setPushBusy(true);
     try {
-      const perm = await Notification.requestPermission();
+      const perm = await withTimeout(
+        Notification.requestPermission(),
+        15000,
+        'No se respondió el permiso de notificaciones'
+      );
       if (perm !== 'granted') {
-        toast.error('Permiso de notificaciones denegado en el sistema');
-        return;
+        throw new Error('Permiso de notificaciones denegado en el sistema');
       }
 
-      const workerUrl = (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
+      let reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        reg = await withTimeout(
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }),
+          8000,
+          'No se pudo registrar el Service Worker'
+        );
+      }
+      const readyReg = await withTimeout(
+        navigator.serviceWorker.ready,
+        8000,
+        'Service Worker no está listo. Cierra y vuelve a abrir la app.'
+      );
+
+      const workerUrl =
+        (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
       const vapidPublicKey = await resolveVapidKey(workerUrl);
 
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
+      const existing = await readyReg.pushManager.getSubscription();
       const sub =
         existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-        }));
+        (await withTimeout(
+          readyReg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+          }),
+          10000,
+          'El navegador tardó demasiado en crear la suscripción Push'
+        ));
 
       if (isSupabaseConfigured && supabase) {
         const { data: sessionData } = await supabase.auth.getSession();
@@ -215,14 +283,19 @@ export function SettingsBackFace({
         if (!token || !userId) {
           throw new Error('Inicia sesión nuevamente para registrar el dispositivo');
         }
-        const res = await fetch(`${workerUrl}/api/push/subscribe`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+        const res = await fetchWithTimeout(
+          `${workerUrl}/api/push/subscribe`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ userId, subscription: sub.toJSON() }),
           },
-          body: JSON.stringify({ userId, subscription: sub.toJSON() }),
-        });
+          8000,
+          'El servidor tardó demasiado guardando la suscripción'
+        );
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { error?: string };
           throw new Error(errBody.error || 'Error guardando suscripción en servidor');
@@ -233,7 +306,9 @@ export function SettingsBackFace({
       toast.success('Notificaciones Push activadas y sincronizadas');
     } catch (err) {
       setPushEnabled(false);
-      toast.error(err instanceof Error ? err.message : 'No se pudieron activar las notificaciones');
+      const msg = err instanceof Error ? err.message : 'No se pudieron activar las notificaciones';
+      setPushError(msg);
+      toast.error(msg);
     } finally {
       setPushBusy(false);
     }
@@ -313,6 +388,10 @@ export function SettingsBackFace({
                   {pushBusy ? 'Activando...' : pushEnabled ? 'Activas' : 'Activar'}
                 </button>
               </div>
+
+              {pushError && (
+                <p className="text-xs text-[#EF4444] pt-1">{pushError}</p>
+              )}
 
               {pushEnabled && (
                 <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
