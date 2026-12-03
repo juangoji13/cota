@@ -62,6 +62,49 @@ async function fetchWithTimeout(
   }
 }
 
+async function ensureActiveServiceWorker(): Promise<ServiceWorkerRegistration> {
+  let reg = await navigator.serviceWorker.getRegistration('/');
+  if (!reg) {
+    reg = await withTimeout(
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }),
+      8000,
+      'No se pudo registrar el Service Worker'
+    );
+  }
+  if (reg.active) return reg;
+
+  const worker = reg.installing || reg.waiting;
+  if (worker) {
+    await withTimeout(
+      new Promise<void>((resolve, reject) => {
+        if (worker.state === 'activated') {
+          resolve();
+          return;
+        }
+        const onState = () => {
+          if (worker.state === 'activated') {
+            worker.removeEventListener('statechange', onState);
+            resolve();
+          } else if (worker.state === 'redundant') {
+            worker.removeEventListener('statechange', onState);
+            reject(new Error('El Service Worker falló al instalarse'));
+          }
+        };
+        worker.addEventListener('statechange', onState);
+      }),
+      8000,
+      'El Service Worker tardó demasiado en activarse'
+    );
+    if (reg.active) return reg;
+  }
+
+  return await withTimeout(
+    navigator.serviceWorker.ready,
+    8000,
+    'Service Worker no está listo. Cierra y vuelve a abrir la app.'
+  );
+}
+
 interface ToggleSwitchProps {
   checked: boolean;
   onChange: () => void;
@@ -77,11 +120,11 @@ function ToggleSwitch({ checked, onChange, label }: ToggleSwitchProps) {
       aria-label={label}
       onClick={onChange}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-        checked ? 'bg-[#10B981]' : 'bg-white/20'
+        checked ? 'bg-[#10B981]' : 'bg-[var(--cota-border)]'
       }`}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
           checked ? 'translate-x-6' : 'translate-x-1'
         }`}
       />
@@ -129,8 +172,8 @@ export function SettingsBackFace({
       if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
       if (Notification.permission !== 'granted') return;
       try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        const sub = await reg?.pushManager.getSubscription();
         if (!cancelled && sub) {
           setPushEnabled(true);
         }
@@ -246,20 +289,7 @@ export function SettingsBackFace({
         throw new Error('Permiso de notificaciones denegado en el sistema');
       }
 
-      let reg = await navigator.serviceWorker.getRegistration();
-      if (!reg) {
-        reg = await withTimeout(
-          navigator.serviceWorker.register('/sw.js', { scope: '/' }),
-          8000,
-          'No se pudo registrar el Service Worker'
-        );
-      }
-      const readyReg = await withTimeout(
-        navigator.serviceWorker.ready,
-        8000,
-        'Service Worker no está listo. Cierra y vuelve a abrir la app.'
-      );
-
+      const readyReg = await ensureActiveServiceWorker();
       const workerUrl =
         (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
       const vapidPublicKey = await resolveVapidKey(workerUrl);
@@ -322,11 +352,17 @@ export function SettingsBackFace({
       const token = sessionData.session?.access_token;
       if (!token) throw new Error('Sesión no encontrada');
 
-      const workerUrl = (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
-      const res = await fetch(`${workerUrl}/api/push/test`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const workerUrl =
+        (import.meta.env.VITE_WORKER_URL as string | undefined) || 'http://localhost:8787';
+      const res = await fetchWithTimeout(
+        `${workerUrl}/api/push/test`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+        8000,
+        'El servidor tardó demasiado enviando la prueba'
+      );
       const body = (await res.json().catch(() => ({}))) as { error?: string; sent?: number };
       if (!res.ok) {
         throw new Error(body.error || 'Error enviando notificación de prueba');
@@ -340,18 +376,18 @@ export function SettingsBackFace({
   }
 
   return (
-    <div className="min-h-dvh bg-[#0B0B0C] text-white px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] max-w-md mx-auto flex flex-col justify-between">
+    <div className="min-h-dvh bg-[var(--cota-bg)] text-[var(--cota-ink)] px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] max-w-md mx-auto flex flex-col justify-between">
       <div>
-        <header className="flex items-center justify-between pb-5 border-b border-white/10">
+        <header className="flex items-center justify-between pb-5 border-b border-[var(--cota-border)]">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 text-sm text-white/80 hover:text-white transition-colors"
+            className="inline-flex items-center gap-2 text-sm text-[var(--cota-muted)] hover:text-[var(--cota-ink)] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Volver</span>
           </button>
-          <span className="text-xs font-medium tracking-[0.16em] uppercase text-white/50">
+          <span className="text-xs font-medium tracking-[0.16em] uppercase text-[var(--cota-subtle)]">
             Configuración
           </span>
         </header>
@@ -359,18 +395,18 @@ export function SettingsBackFace({
         <div className="mt-6 space-y-6">
           {/* Push Notifications Card */}
           <section className="space-y-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)] px-1">
               Alertas en vivo
             </h2>
-            <div className="rounded-2xl bg-[#161618] border border-white/10 p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-white/5 flex items-center justify-center text-[#10B981]">
+                  <div className="w-9 h-9 rounded-xl bg-[var(--cota-bg)] border border-[var(--cota-border)] flex items-center justify-center text-[#10B981]">
                     <Bell className="w-4 h-4" />
                   </div>
                   <div>
                     <p className="text-sm font-medium">Notificaciones Push</p>
-                    <p className="text-xs text-white/50">
+                    <p className="text-xs text-[var(--cota-muted)]">
                       {pushEnabled ? 'Dispositivo suscrito' : 'Aviso al acertar o ganar'}
                     </p>
                   </div>
@@ -382,25 +418,25 @@ export function SettingsBackFace({
                   className={`text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors ${
                     pushEnabled
                       ? 'bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30'
-                      : 'bg-white text-[#0B0B0C]'
+                      : 'bg-[var(--cota-ink)] text-[var(--cota-bg)]'
                   }`}
                 >
                   {pushBusy ? 'Activando...' : pushEnabled ? 'Activas' : 'Activar'}
                 </button>
               </div>
 
-              {pushError && (
-                <p className="text-xs text-[#EF4444] pt-1">{pushError}</p>
-              )}
+              {pushError && <p className="text-xs text-[#EF4444] pt-1">{pushError}</p>}
 
               {pushEnabled && (
-                <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
-                  <span className="text-xs text-white/50">Verificar entrega en este equipo</span>
+                <div className="pt-2.5 border-t border-[var(--cota-border)] flex items-center justify-between">
+                  <span className="text-xs text-[var(--cota-muted)]">
+                    Verificar entrega en este equipo
+                  </span>
                   <button
                     type="button"
                     disabled={testingPush}
                     onClick={handleTestPush}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--cota-ink)] hover:opacity-80"
                   >
                     <Send className="w-3 h-3" />
                     <span>{testingPush ? 'Enviando...' : 'Probar alerta'}</span>
@@ -412,13 +448,13 @@ export function SettingsBackFace({
 
           {/* Preferences Card */}
           <section className="space-y-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)] px-1">
               Apariencia y seguridad
             </h2>
-            <div className="rounded-2xl bg-[#161618] border border-white/10 divide-y divide-white/10">
+            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] divide-y divide-[var(--cota-border)]">
               <div className="px-4 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Moon className="w-4 h-4 text-white/60" />
+                  <Moon className="w-4 h-4 text-[var(--cota-muted)]" />
                   <span className="text-sm">Modo oscuro</span>
                 </div>
                 <ToggleSwitch checked={darkMode} onChange={onToggleDarkMode} label="Modo oscuro" />
@@ -426,7 +462,7 @@ export function SettingsBackFace({
 
               <div className="px-4 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <EyeOff className="w-4 h-4 text-white/60" />
+                  <EyeOff className="w-4 h-4 text-[var(--cota-muted)]" />
                   <span className="text-sm">Ocultar montos por defecto</span>
                 </div>
                 <ToggleSwitch
@@ -438,10 +474,10 @@ export function SettingsBackFace({
 
               <div className="px-4 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <ScanFace className="w-4 h-4 text-white/60" />
+                  <ScanFace className="w-4 h-4 text-[var(--cota-muted)]" />
                   <div>
                     <p className="text-sm">Face ID</p>
-                    <p className="text-[11px] text-white/45">Acceso rápido local</p>
+                    <p className="text-[11px] text-[var(--cota-muted)]">Acceso rápido local</p>
                   </div>
                 </div>
                 <ToggleSwitch
@@ -455,10 +491,10 @@ export function SettingsBackFace({
 
           {/* Bookmakers Card */}
           <section className="space-y-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)] px-1">
               Casas activas
             </h2>
-            <div className="rounded-2xl bg-[#161618] border border-white/10 divide-y divide-white/10">
+            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] divide-y divide-[var(--cota-border)]">
               {bookmakers.map((bk) => (
                 <div key={bk.id} className="px-4 py-3.5 flex items-center justify-between">
                   <span className="text-sm">{bk.name}</span>
@@ -474,13 +510,13 @@ export function SettingsBackFace({
 
           {/* Invite Code Card */}
           <section className="space-y-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-white/45 px-1">
+            <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)] px-1">
               Invitación
             </h2>
-            <div className="rounded-2xl bg-[#161618] border border-white/10 px-4 py-3.5 flex items-center justify-between">
+            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] px-4 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <KeyRound className="w-4 h-4 text-white/60" />
-                <span className="font-mono text-xs text-white/80">
+                <KeyRound className="w-4 h-4 text-[var(--cota-muted)]" />
+                <span className="font-mono text-xs text-[var(--cota-ink)]">
                   {inviteCode ?? 'Sin códigos disponibles'}
                 </span>
               </div>
@@ -491,7 +527,7 @@ export function SettingsBackFace({
                     navigator.clipboard?.writeText(inviteCode).catch(() => {});
                     toast.success('Código copiado');
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-white"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--cota-ink)] hover:opacity-80"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copiar</span>
