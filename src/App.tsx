@@ -658,7 +658,7 @@ export function App() {
         {/* Back Face (Cara B: Configuración) */}
         <div
           aria-hidden={!isSettingsFlipped}
-          className={`backface-hidden fixed inset-0 overflow-y-auto bg-[#111111] ${
+          className={`backface-hidden fixed inset-0 overflow-y-auto bg-[var(--cota-bg)] text-[var(--cota-ink)] ${
             !isSettingsFlipped ? 'pointer-events-none' : ''
           }`}
           style={{ transform: 'rotateY(180deg)' }}
