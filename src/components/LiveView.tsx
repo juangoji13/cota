@@ -4,8 +4,9 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { triggerEditorialConfetti } from '../lib/confetti';
+import { groupBetLegs } from '../lib/finance';
 import { formatAmount, formatOdds, parseColombianMoneyInput } from '../lib/format';
-import type { Bet } from '../types/cota';
+import type { Bet, BetLeg } from '../types/cota';
 
 interface LiveViewProps {
   bets: Bet[];
@@ -126,6 +127,136 @@ export function LiveView({
     const url = `${window.location.origin}/p/${bet.share_token}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     toast.success('Enlace compartido copiado');
+  }
+
+  function renderLegRow(bet: Bet, leg: BetLeg, hideOdds = false) {
+    const isWon = leg.status === 'won';
+    const isLive = leg.status === 'live';
+    const isLost = leg.status === 'lost';
+    const isVoid = leg.status === 'void';
+    const shouldFlip = justWonLegIds.has(leg.id) && isWon && !prefersReduced;
+    const isSelected = selectedLegId === leg.id;
+    const legPct =
+      leg.operator !== '=' && leg.target_value > 0
+        ? Math.min(100, Math.round((leg.current_value / leg.target_value) * 100))
+        : isWon
+          ? 100
+          : 0;
+
+    return (
+      <motion.li
+        key={leg.id}
+        animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
+        transition={{ duration: 0.45, ease: 'easeOut' }}
+        className="py-2.5"
+      >
+        <button
+          type="button"
+          onClick={() => setSelectedLegId((cur) => (cur === leg.id ? null : leg.id))}
+          className="w-full text-left flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--cota-muted)] truncate">
+              {isLive && (
+                <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                  {leg.match_clock || 'En vivo'}
+                </span>
+              )}
+              {!isLive && leg.match_clock && <span className="shrink-0">{leg.match_clock}</span>}
+              {!isLive && !leg.match_clock && (
+                <span className="shrink-0">
+                  {isWon ? 'Cumplida' : isLost ? 'Perdida' : isVoid ? 'Nula' : 'Por iniciar'}
+                </span>
+              )}
+              <span>·</span>
+              <span className="truncate">{leg.match_name}</span>
+            </div>
+
+            <p
+              className={`mt-0.5 text-sm font-medium leading-snug ${
+                isWon
+                  ? 'text-[#10B981]'
+                  : isLost
+                    ? 'text-[#EF4444]'
+                    : isVoid
+                      ? 'text-[var(--cota-subtle)] line-through'
+                      : 'text-[var(--cota-ink)]'
+              }`}
+            >
+              {leg.player_name ? `${leg.player_name} · ` : ''}
+              {leg.market_type}{' '}
+              {leg.operator === '=' ? '' : `${leg.operator} ${leg.target_value}`}
+            </p>
+
+            {leg.operator !== '=' ? (
+              <div className="mt-1.5 flex items-center gap-2">
+                <div className="flex-1 h-1 bg-[var(--cota-surface)] rounded-full overflow-hidden max-w-[140px]">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isWon ? 'bg-[#10B981]' : isLost ? 'bg-[#EF4444]' : 'bg-[var(--cota-ink)]'
+                    }`}
+                    style={{ width: `${legPct}%` }}
+                  />
+                </div>
+                <span className="text-[11px] text-[var(--cota-muted)] tabular-nums shrink-0">
+                  {leg.current_value} / {leg.target_value}
+                  {leg.match_score ? ` · ${leg.match_score}` : ''}
+                </span>
+              </div>
+            ) : (
+              <p className="mt-0.5 text-[11px] text-[var(--cota-muted)] tabular-nums">
+                {leg.match_score
+                  ? leg.match_score
+                  : isWon
+                    ? 'Logro cumplido'
+                    : isLive
+                      ? 'En disputa'
+                      : 'Esperando inicio'}
+              </p>
+            )}
+          </div>
+
+          {!hideOdds && (
+            <span className="text-sm tabular-nums font-semibold shrink-0">
+              {formatOdds(leg.leg_odds)}
+            </span>
+          )}
+        </button>
+
+        {isSelected && !isWon && !isVoid && !isLost && (
+          <div className="mt-2 pt-2 border-t border-[var(--cota-surface)] flex items-center gap-4 text-xs">
+            <button
+              type="button"
+              onClick={() => handleLegWonClick(bet.id, leg.id)}
+              className="font-medium text-[#10B981]"
+            >
+              Marcar cumplida
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLegId(null);
+                onMarkLegLost(bet.id, leg.id);
+              }}
+              className="font-medium text-[#EF4444]"
+            >
+              Marcar perdida
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLegId(null);
+                onVoidLeg(bet.id, leg.id);
+              }}
+              className="text-[var(--cota-subtle)] hover:text-[var(--cota-ink)]"
+            >
+              Marcar nula
+            </button>
+          </div>
+        )}
+      </motion.li>
+    );
   }
 
   return (
@@ -277,149 +408,24 @@ export function LiveView({
                       {!isCollapsed && (
                         <>
                           <ul className="divide-y divide-[var(--cota-border)] border-t border-[var(--cota-border)] perspective-1200">
-                            {bet.legs.map((leg) => {
-                              const isWon = leg.status === 'won';
-                              const isLive = leg.status === 'live';
-                              const isLost = leg.status === 'lost';
-                              const isVoid = leg.status === 'void';
-                              const shouldFlip =
-                                justWonLegIds.has(leg.id) && isWon && !prefersReduced;
-                              const isSelected = selectedLegId === leg.id;
-                              const legPct =
-                                leg.operator !== '=' && leg.target_value > 0
-                                  ? Math.min(100, Math.round((leg.current_value / leg.target_value) * 100))
-                                  : isWon
-                                    ? 100
-                                    : 0;
-
+                            {groupBetLegs(bet).map((item) => {
+                              if (item.type === 'single') {
+                                return renderLegRow(bet, item.leg, false);
+                              }
                               return (
-                                <motion.li
-                                  key={leg.id}
-                                  animate={shouldFlip ? { rotateX: [0, 360] } : { rotateX: 0 }}
-                                  transition={{ duration: 0.45, ease: 'easeOut' }}
-                                  className="py-2.5"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedLegId((cur) => (cur === leg.id ? null : leg.id))
-                                    }
-                                    className="w-full text-left flex items-center justify-between gap-3"
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--cota-muted)] truncate">
-                                        {isLive && (
-                                          <span className="inline-flex items-center gap-1 text-[#10B981] font-medium shrink-0">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
-                                            {leg.match_clock || 'En vivo'}
-                                          </span>
-                                        )}
-                                        {leg.status === 'pending' && (
-                                          <span className="text-[var(--cota-subtle)] shrink-0">
-                                            {leg.match_clock || 'Por iniciar'}
-                                          </span>
-                                        )}
-                                        {isWon && (
-                                          <span className="text-[#10B981] font-medium shrink-0">
-                                            Cumplida{leg.match_clock ? ` · ${leg.match_clock}` : ''}
-                                          </span>
-                                        )}
-                                        {isLost && (
-                                          <span className="text-[#EF4444] font-medium shrink-0">
-                                            Perdida
-                                          </span>
-                                        )}
-                                        {isVoid && (
-                                          <span className="text-[var(--cota-subtle)] shrink-0">Nula</span>
-                                        )}
-                                        <span>·</span>
-                                        <span className="truncate">{leg.match_name}</span>
-                                      </div>
-
-                                      <p
-                                        className={`mt-0.5 text-sm font-medium ${
-                                          isWon
-                                            ? 'text-[#10B981]'
-                                            : isLost
-                                              ? 'text-[#EF4444]'
-                                              : isVoid
-                                                ? 'text-[var(--cota-subtle)] line-through'
-                                                : 'text-[var(--cota-ink)]'
-                                        }`}
-                                      >
-                                        {leg.player_name ? `${leg.player_name} · ` : ''}
-                                        {leg.market_type}{' '}
-                                        {leg.operator === '='
-                                          ? ''
-                                          : `${leg.operator} ${leg.target_value}`}
-                                      </p>
-
-                                      {/* Achievement / stat progress bar or live score */}
-                                      {leg.operator !== '=' ? (
-                                        <div className="mt-1.5 flex items-center gap-2 max-w-[240px]">
-                                          <div className="flex-1 h-1 bg-[var(--cota-surface)] rounded-full overflow-hidden">
-                                            <div
-                                              className={`h-full transition-all duration-300 ${
-                                                isWon ? 'bg-[#10B981]' : 'bg-[var(--cota-ink)]'
-                                              }`}
-                                              style={{ width: `${legPct}%` }}
-                                            />
-                                          </div>
-                                          <span className="text-[11px] text-[var(--cota-muted)] tabular-nums shrink-0">
-                                            {leg.current_value} / {leg.target_value}
-                                            {leg.match_score ? ` · ${leg.match_score}` : ''}
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <p className="mt-0.5 text-[11px] text-[var(--cota-muted)] tabular-nums">
-                                          {leg.match_score
-                                            ? leg.match_score
-                                            : isWon
-                                              ? 'Logro cumplido'
-                                              : isLive
-                                                ? 'En disputa'
-                                                : 'Esperando inicio'}
-                                        </p>
-                                      )}
-                                    </div>
-
-                                    <span className="text-sm tabular-nums font-semibold shrink-0">
-                                      {formatOdds(leg.leg_odds)}
+                                <li key={item.id} className="py-2.5 space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="font-semibold text-[var(--cota-ink)] truncate">
+                                      Bet Builder · {item.matchName}
                                     </span>
-                                  </button>
-
-                                  {isSelected && !isWon && !isVoid && !isLost && (
-                                    <div className="mt-2 pt-2 border-t border-[var(--cota-surface)] flex items-center gap-4 text-xs">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleLegWonClick(bet.id, leg.id)}
-                                        className="font-medium text-[#10B981]"
-                                      >
-                                        Marcar cumplida
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedLegId(null);
-                                          onMarkLegLost(bet.id, leg.id);
-                                        }}
-                                        className="font-medium text-[#EF4444]"
-                                      >
-                                        Marcar perdida
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedLegId(null);
-                                          onVoidLeg(bet.id, leg.id);
-                                        }}
-                                        className="text-[var(--cota-subtle)] hover:text-[var(--cota-ink)]"
-                                      >
-                                        Marcar nula
-                                      </button>
-                                    </div>
-                                  )}
-                                </motion.li>
+                                    <span className="text-sm tabular-nums font-semibold shrink-0">
+                                      {formatOdds(item.groupOdds)}
+                                    </span>
+                                  </div>
+                                  <ul className="pl-3 border-l-2 border-[var(--cota-border)] divide-y divide-[var(--cota-border)]">
+                                    {item.legs.map((leg) => renderLegRow(bet, leg, true))}
+                                  </ul>
+                                </li>
                               );
                             })}
                           </ul>
