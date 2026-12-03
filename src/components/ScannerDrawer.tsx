@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
-import { formatAmount, formatOdds } from '../lib/format';
+import { formatAmount, formatOdds, parseColombianMoneyInput } from '../lib/format';
 import { compressImageToWebP } from '../lib/image-compress';
 import {
   deduplicateLegs,
@@ -11,7 +11,7 @@ import {
   type ScannedTicket,
 } from '../lib/scanner-schema';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { Bet, Bookmaker } from '../types/cota';
+import type { Bet, BetGroup, Bookmaker } from '../types/cota';
 
 interface ScannerDrawerProps {
   open: boolean;
@@ -69,9 +69,32 @@ export function ScannerDrawer({
       }
 
       const data = (await res.json()) as ScannedTicket;
+      const dedupedLegs = deduplicateLegs(data.legs);
+      const uniqueMatches = new Set(dedupedLegs.map((l) => l.match_name.trim().toLowerCase()));
+      const isSingleMatchBB =
+        dedupedLegs.length >= 2 &&
+        uniqueMatches.size === 1 &&
+        dedupedLegs.every((l) => l.is_bet_builder || l.leg_odds <= 1.01);
+
+      const fixStake = (val: number) => {
+        if (!Number.isInteger(val) && val > 0 && val < 1000) {
+          const dec = val.toString().split('.')[1] ?? '';
+          if (dec.length === 3) return Math.round(val * 1000);
+        }
+        return Math.round(val);
+      };
+
       const cleanDraft: ScannedTicket = {
         ...data,
-        legs: deduplicateLegs(data.legs),
+        stake: fixStake(data.stake),
+        actual_payout: fixStake(data.actual_payout),
+        legs: isSingleMatchBB
+          ? dedupedLegs.map((l) => ({
+              ...l,
+              is_bet_builder: true,
+              group_odds: l.group_odds ?? data.total_odds,
+            }))
+          : dedupedLegs,
       };
       setDraft(cleanDraft);
       setIsDuplicate(detectDuplicateTicket(cleanDraft, existingBets));
@@ -98,6 +121,41 @@ export function ScannerDrawer({
     const betId = `bet-${Date.now()}`;
     const potential = calculatePotentialPayout(draft.stake, draft.total_odds, draft.is_freebet);
 
+    const groupMap = new Map<string, BetGroup>();
+    const mappedLegs = draft.legs.map((l, idx) => {
+      let groupId: string | null = null;
+      if (l.is_bet_builder) {
+        const key = l.match_name.trim().toLowerCase();
+        let grp = groupMap.get(key);
+        if (!grp) {
+          grp = {
+            id: `${betId}-grp-${groupMap.size}`,
+            bet_id: betId,
+            is_bet_builder: true,
+            group_odds: l.group_odds ?? draft.total_odds,
+            match_name: l.match_name,
+          };
+          groupMap.set(key, grp);
+        }
+        groupId = grp.id;
+      }
+      return {
+        id: `${betId}-leg-${idx}`,
+        bet_id: betId,
+        group_id: groupId,
+        sport: l.sport,
+        league: l.league,
+        match_name: l.match_name,
+        player_name: l.player_name ?? null,
+        market_type: l.market_type,
+        operator: l.operator,
+        target_value: l.target_value,
+        current_value: l.status === 'won' ? l.target_value : 0,
+        leg_odds: l.leg_odds,
+        status: l.status,
+      };
+    });
+
     const newBet: Bet = {
       id: betId,
       bookmaker_id: bookmaker.id,
@@ -115,20 +173,8 @@ export function ScannerDrawer({
         draft.status === 'won' || draft.status === 'lost' || draft.status === 'cashout'
           ? draft.settled_at ?? new Date().toISOString()
           : null,
-      legs: draft.legs.map((l, idx) => ({
-        id: `${betId}-leg-${idx}`,
-        bet_id: betId,
-        sport: l.sport,
-        league: l.league,
-        match_name: l.match_name,
-        player_name: l.player_name ?? null,
-        market_type: l.market_type,
-        operator: l.operator,
-        target_value: l.target_value,
-        current_value: l.status === 'won' ? l.target_value : 0,
-        leg_odds: l.leg_odds,
-        status: l.status,
-      })),
+      groups: Array.from(groupMap.values()),
+      legs: mappedLegs,
     };
 
     onSaveBet(newBet);
@@ -151,7 +197,7 @@ export function ScannerDrawer({
     <Drawer.Root open={open} onOpenChange={handleDrawerOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
-        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] rounded-t-3xl max-h-[88dvh] flex flex-col max-w-md mx-auto">
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] rounded-t-3xl max-h-[88dvh] w-full overflow-x-hidden flex flex-col max-w-md mx-auto">
           <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--cota-border)]" />
           <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--cota-border)]">
             <Drawer.Title className="text-base font-semibold">
@@ -250,10 +296,13 @@ export function ScannerDrawer({
                   <div>
                     <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto jugado</label>
                     <input
-                      type="number"
-                      value={draft.stake}
-                      onChange={(e) => setDraft({ ...draft, stake: Number(e.target.value) || 0 })}
-                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
+                      type="text"
+                      inputMode="numeric"
+                      value={draft.stake > 0 ? formatAmount(draft.stake) : ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, stake: parseColombianMoneyInput(e.target.value) })
+                      }
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-base tabular-nums bg-transparent outline-none"
                     />
                   </div>
                   <div>
@@ -265,7 +314,7 @@ export function ScannerDrawer({
                       onChange={(e) =>
                         setDraft({ ...draft, total_odds: Math.max(1, Number(e.target.value) || 1) })
                       }
-                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-base tabular-nums bg-transparent outline-none"
                     />
                   </div>
                 </div>
@@ -276,12 +325,16 @@ export function ScannerDrawer({
                       Monto recibido (Cash Out)
                     </label>
                     <input
-                      type="number"
-                      value={draft.actual_payout}
+                      type="text"
+                      inputMode="numeric"
+                      value={draft.actual_payout > 0 ? formatAmount(draft.actual_payout) : ''}
                       onChange={(e) =>
-                        setDraft({ ...draft, actual_payout: Math.max(0, Number(e.target.value) || 0) })
+                        setDraft({
+                          ...draft,
+                          actual_payout: parseColombianMoneyInput(e.target.value),
+                        })
                       }
-                      className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
+                      className="w-full border-b border-[var(--cota-border)] py-2 text-base tabular-nums bg-transparent outline-none"
                     />
                   </div>
                 )}
@@ -302,14 +355,15 @@ export function ScannerDrawer({
                       <div className="min-w-0">
                         <p className="text-xs text-[var(--cota-muted)] truncate">
                           {leg.league} · {leg.match_name}
+                          {leg.is_bet_builder ? ' · Bet Builder' : ''}
                         </p>
                         <p className="text-sm font-medium truncate">
                           {leg.player_name ? `${leg.player_name} · ` : ''}
                           {leg.market_type} {leg.operator} {leg.target_value}
                         </p>
                       </div>
-                      <span className="text-sm tabular-nums shrink-0">
-                        {formatOdds(leg.leg_odds)}
+                      <span className="text-sm tabular-nums shrink-0 text-[var(--cota-muted)]">
+                        {leg.is_bet_builder && leg.leg_odds <= 1.01 ? 'BB' : formatOdds(leg.leg_odds)}
                       </span>
                     </div>
                   ))}

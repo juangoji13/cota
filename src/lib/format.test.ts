@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatAmount, formatOdds, formatSignedAmount, safeDivide } from './format';
+import {
+  formatAmount,
+  formatOdds,
+  formatSignedAmount,
+  parseColombianMoneyInput,
+  safeDivide,
+} from './format';
 
 describe('format utilities (no currency text, safe division)', () => {
   it('formats thousands with dot separator and zero currency labels', () => {
@@ -24,5 +30,12 @@ describe('format utilities (no currency text, safe division)', () => {
     expect(formatOdds(4.85)).toBe('4.85');
     expect(formatOdds(1250.5)).toBe('1250.50');
     expect(formatOdds(0)).toBe('1.00');
+  });
+
+  it('parses Colombian thousands-separated money strings as integer pesos', () => {
+    expect(parseColombianMoneyInput('20.212')).toBe(20212);
+    expect(parseColombianMoneyInput('$133.399')).toBe(133399);
+    expect(parseColombianMoneyInput('15,000')).toBe(15000);
+    expect(parseColombianMoneyInput('')).toBe(0);
   });
 });

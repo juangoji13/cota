@@ -41,10 +41,23 @@ Reglas:
 4. En Béisbol (MLB): "Run Line -1.5" usa market_type "Run Line", target_value -1.5 y player_name con el equipo; "Ponches" / "Strikeouts" usa market_type "Ponches".
 5. Si el ticket es Freebet / Apuesta Gratis, marca is_freebet=true.
 6. Si el ticket ya está liquidado, asigna status="won"|"lost"|"cashout" y actual_payout numérico (0 si está pendiente o en vivo).
-7. Nunca devuelvas null en actual_payout (usa 0).`;
+7. Nunca devuelvas null en actual_payout (usa 0).
+8. En BetPlay, RushBet y Betano (Colombia), el punto "." en montos de dinero (ej. "$20.212", "$133.399", "$15.000") es separador de miles, NUNCA decimal. Convierte "$20.212" a 20212 y "$133.399" a 133399. "stake" y "actual_payout" deben ser enteros en pesos.
+9. Bet Builder / Crear Apuesta (incluso en tickets "Simple" de un solo partido con varias selecciones del mismo encuentro): marca TODAS sus selecciones con is_bet_builder=true, group_odds con la cuota del Bet Builder (ej. 6.60) y leg_odds=1.00 si no muestran cuota individual.`;
 
 export class ScannerConfigError extends Error {
   statusCode = 503;
+}
+
+export function normalizeColombianMoney(val: number): number {
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  if (!Number.isInteger(val) && val < 1000) {
+    const dec = val.toString().split('.')[1] ?? '';
+    if (dec.length === 3) {
+      return Math.round(val * 1000);
+    }
+  }
+  return Math.round(val);
 }
 
 export function stripMarkdownJsonFences(raw: string): string {
@@ -91,9 +104,27 @@ export async function scanTicketImages(
   }
 
   const validated = ScannedTicketSchema.parse(rawJson);
+  const legs = deduplicateLegs(validated.legs);
+
+  // Detect single-match Bet Builder when all legs share one match and lack individual odds
+  const uniqueMatches = new Set(legs.map((l) => l.match_name.trim().toLowerCase()));
+  const looksLikeSingleMatchBB =
+    legs.length >= 2 &&
+    uniqueMatches.size === 1 &&
+    legs.every((l) => l.is_bet_builder || l.leg_odds <= 1.01);
+
+  const normalizedLegs = looksLikeSingleMatchBB
+    ? legs.map((l) => ({
+        ...l,
+        is_bet_builder: true,
+        group_odds: l.group_odds ?? validated.total_odds,
+      }))
+    : legs;
 
   return {
     ...validated,
-    legs: deduplicateLegs(validated.legs),
+    stake: normalizeColombianMoney(validated.stake),
+    actual_payout: normalizeColombianMoney(validated.actual_payout),
+    legs: normalizedLegs,
   };
 }
