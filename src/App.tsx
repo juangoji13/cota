@@ -32,6 +32,7 @@ import {
   updateLegStatusRemote,
   updatePrivacyRemote,
   updateWeeklyLossLimitRemote,
+  voidBetRemote,
 } from './lib/repository';
 import {
   computeMonthlyEvolution,
@@ -426,7 +427,14 @@ export function App() {
 
     setBets((prev) => prev.map((b) => (b.id === betId ? updated : b)));
     updateLegStatusRemote(legId, 'void').catch(() => {});
-    updateBetRemote(updated).catch(() => {});
+
+    if (updated.status === 'void') {
+      voidBetRemote(betId)
+        .then(() => refreshFromBackend())
+        .catch(() => {});
+    } else {
+      updateBetRemote(updated).catch(() => {});
+    }
 
     if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0) {
       setBookmakers((prev) =>
