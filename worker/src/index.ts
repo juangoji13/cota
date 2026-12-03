@@ -5,6 +5,37 @@ import express from 'express';
 import { z } from 'zod';
 import { getLiveCacheSize, runLiveCycle, type LiveLegInput } from './live-engine.js';
 import { detectMatchPhasePush, formatHumanizedPushMessage, sendWebPush } from './push.js';
+
+function recalculateEffectiveWin(
+  legs: Array<{ status: string; leg_odds: number; group_id: string | null }>,
+  groups: Array<{ id: string; is_bet_builder: boolean; group_odds: number }>,
+  stake: number,
+  isFreebet: boolean
+): { effectiveOdds: number; effectivePayout: number } {
+  const groupMap = new Map(groups.map((g) => [g.id, g]));
+  const usedGroups = new Set<string>();
+  let total = 1;
+  for (const leg of legs) {
+    if (leg.group_id && groupMap.has(leg.group_id)) {
+      const grp = groupMap.get(leg.group_id)!;
+      if (grp.is_bet_builder) {
+        if (!usedGroups.has(grp.id)) {
+          usedGroups.add(grp.id);
+          const grpLegs = legs.filter((l) => l.group_id === grp.id);
+          const allVoid = grpLegs.length > 0 && grpLegs.every((l) => l.status === 'void');
+          total *= allVoid ? 1 : Math.max(1, grp.group_odds);
+        }
+        continue;
+      }
+    }
+    total *= leg.status === 'void' ? 1 : Math.max(1, leg.leg_odds);
+  }
+  const effectiveOdds = Number(total.toFixed(4));
+  const effectivePayout = isFreebet
+    ? Math.max(0, Math.round(stake * effectiveOdds - stake))
+    : Math.round(stake * effectiveOdds);
+  return { effectiveOdds, effectivePayout };
+}
 import { ScannerConfigError, scanTicketImages } from './scanner.js';
 
 const app = express();
@@ -355,42 +386,97 @@ async function executeWorkerCycle() {
   for (const betId of affectedBetIds) {
     const { data: betRow } = await supabaseAdmin
       .from('bets')
-      .select('id, user_id, bookmaker_id, status, potential_payout')
+      .select('id, user_id, bookmaker_id, status, is_freebet, stake, total_odds, potential_payout')
       .eq('id', betId)
       .single();
     if (!betRow || !['pending', 'live'].includes(betRow.status)) continue;
 
-    const { data: allLegs } = await supabaseAdmin
-      .from('bet_legs')
-      .select('status')
-      .eq('bet_id', betId);
+    const [{ data: allLegs }, { data: betGroups }] = await Promise.all([
+      supabaseAdmin.from('bet_legs').select('status, leg_odds, group_id').eq('bet_id', betId),
+      supabaseAdmin.from('bet_groups').select('id, is_bet_builder, group_odds').eq('bet_id', betId),
+    ]);
     if (!allLegs || allLegs.length === 0) continue;
 
     const hasLost = allLegs.some((l) => l.status === 'lost');
-    const allResolvedWin = allLegs.every((l) => l.status === 'won' || l.status === 'void');
+    const allVoid = allLegs.every((l) => l.status === 'void');
+    const allResolvedWin = !allVoid && allLegs.every((l) => l.status === 'won' || l.status === 'void');
 
     if (hasLost) {
       await supabaseAdmin
         .from('bets')
         .update({ status: 'lost', actual_payout: 0, settled_at: new Date().toISOString() })
-        .eq('id', betId);
+        .eq('id', betId)
+        .in('status', ['pending', 'live']);
+    } else if (allVoid) {
+      const stakeNum = Number(betRow.stake) || 0;
+      const refundAmount = betRow.is_freebet ? 0 : stakeNum;
+      const { data: transitioned } = await supabaseAdmin
+        .from('bets')
+        .update({
+          status: 'void',
+          total_odds: 1,
+          potential_payout: refundAmount,
+          actual_payout: refundAmount,
+          settled_at: new Date().toISOString(),
+        })
+        .eq('id', betId)
+        .in('status', ['pending', 'live'])
+        .select('id');
+
+      if (transitioned && transitioned.length > 0 && refundAmount > 0) {
+        await supabaseAdmin.from('wallet_transactions').insert({
+          user_id: betRow.user_id,
+          bookmaker_id: betRow.bookmaker_id,
+          bet_id: betId,
+          type: 'void_refund',
+          amount: refundAmount,
+        });
+      }
     } else if (allResolvedWin) {
-      await supabaseAdmin
+      const hasAnyVoid = allLegs.some((l) => l.status === 'void');
+      const recalc = hasAnyVoid
+        ? recalculateEffectiveWin(
+            allLegs.map((l) => ({
+              status: l.status as string,
+              leg_odds: Number(l.leg_odds) || 1,
+              group_id: l.group_id as string | null,
+            })),
+            (betGroups ?? []).map((g) => ({
+              id: g.id as string,
+              is_bet_builder: Boolean(g.is_bet_builder),
+              group_odds: Number(g.group_odds) || 1,
+            })),
+            Number(betRow.stake) || 0,
+            Boolean(betRow.is_freebet)
+          )
+        : {
+            effectiveOdds: Number(betRow.total_odds),
+            effectivePayout: Number(betRow.potential_payout),
+          };
+      const { effectiveOdds, effectivePayout } = recalc;
+
+      const { data: transitioned } = await supabaseAdmin
         .from('bets')
         .update({
           status: 'won',
-          actual_payout: betRow.potential_payout,
+          total_odds: effectiveOdds,
+          potential_payout: effectivePayout,
+          actual_payout: effectivePayout,
           settled_at: new Date().toISOString(),
         })
-        .eq('id', betId);
+        .eq('id', betId)
+        .in('status', ['pending', 'live'])
+        .select('id');
 
-      if (Number(betRow.potential_payout) > 0) {
+      if (!transitioned || transitioned.length === 0) continue;
+
+      if (effectivePayout > 0) {
         await supabaseAdmin.from('wallet_transactions').insert({
           user_id: betRow.user_id,
           bookmaker_id: betRow.bookmaker_id,
           bet_id: betId,
           type: 'payout',
-          amount: betRow.potential_payout,
+          amount: effectivePayout,
         });
       }
 
