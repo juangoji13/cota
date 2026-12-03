@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { triggerEditorialConfetti } from '../lib/confetti';
-import { formatAmount, formatOdds } from '../lib/format';
+import { formatAmount, formatOdds, parseColombianMoneyInput } from '../lib/format';
 import type { Bet } from '../types/cota';
 
 interface LiveViewProps {
@@ -83,8 +83,8 @@ export function LiveView({
 
   function handleConfirmCashOut(bet: Bet) {
     if (processingBetId) return;
-    const amount = Number(cashoutInput);
-    if (!Number.isFinite(amount) || amount < 0) {
+    const amount = parseColombianMoneyInput(cashoutInput);
+    if (!Number.isFinite(amount) || amount < 0 || cashoutInput.trim() === '') {
       toast.error('Ingresa un monto de Cash Out válido');
       return;
     }
@@ -425,13 +425,14 @@ export function LiveView({
                           </ul>
 
                           {showingCashout && (
-                            <div className="flex items-center gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-2.5 pt-1">
                               <input
-                                type="number"
+                                type="text"
+                                inputMode="numeric"
                                 value={cashoutInput}
                                 onChange={(e) => setCashoutInput(e.target.value)}
                                 aria-label="Monto Cash Out"
-                                className="w-32 border-b border-[var(--cota-ink)] py-1 text-sm tabular-nums outline-none"
+                                className="w-36 border-b border-[var(--cota-ink)] bg-transparent py-1 text-base tabular-nums outline-none"
                               />
                               <button
                                 type="button"
