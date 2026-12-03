@@ -233,9 +233,9 @@ export async function resolveMatchExternalId(
 
   const url =
     sport === 'nba'
-      ? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
+      ? 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
       : sport === 'baseball'
-        ? 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
+        ? 'https://site.web.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
         : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
 
   const raw = await fetchWithCache(
@@ -645,7 +645,7 @@ export async function runLiveCycle(
 
       if (leg.sport === 'nba' || leg.sport === 'baseball') {
         const sportPath = leg.sport === 'nba' ? 'basketball/nba' : 'baseball/mlb';
-        const url = `https://site.api.espn.com/apis/site/v2/sports/${sportPath}/summary?event=${matchId}`;
+        const url = `https://site.web.api.espn.com/apis/site/v2/sports/${sportPath}/summary?event=${matchId}`;
         const raw = await fetchWithCache(`${leg.sport}:${matchId}`, async () => {
           const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
           if (!res.ok) throw new Error(`ESPN ${leg.sport} ${res.status}`);
