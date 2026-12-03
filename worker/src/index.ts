@@ -4,7 +4,7 @@ import cors from 'cors';
 import express from 'express';
 import { z } from 'zod';
 import { getLiveCacheSize, runLiveCycle, type LiveLegInput } from './live-engine.js';
-import { formatHumanizedPushMessage, sendWebPush } from './push.js';
+import { detectMatchPhasePush, formatHumanizedPushMessage, sendWebPush } from './push.js';
 import { ScannerConfigError, scanTicketImages } from './scanner.js';
 
 const app = express();
@@ -227,6 +227,19 @@ app.post('/api/push/test', rateLimit(10, 60_000), requireAuth, async (req, res) 
   }
 });
 
+const sentMatchPhaseEvents = new Map<string, number>();
+
+function markMatchPhaseSent(key: string): boolean {
+  const now = Date.now();
+  // Prune entries older than 12 hours
+  for (const [k, ts] of sentMatchPhaseEvents.entries()) {
+    if (now - ts > 12 * 60 * 60 * 1000) sentMatchPhaseEvents.delete(k);
+  }
+  if (sentMatchPhaseEvents.has(key)) return false;
+  sentMatchPhaseEvents.set(key, now);
+  return true;
+}
+
 async function executeWorkerCycle() {
   lastCycleAt = new Date().toISOString();
   if (!supabaseAdmin) {
@@ -236,7 +249,7 @@ async function executeWorkerCycle() {
 
   const { data: activeLegs, error } = await supabaseAdmin
     .from('bet_legs')
-    .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status')
+    .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status, match_clock')
     .in('status', ['pending', 'live']);
 
   if (error || !activeLegs || activeLegs.length === 0) {
@@ -244,11 +257,12 @@ async function executeWorkerCycle() {
     return;
   }
 
-  const updates = await runLiveCycle(activeLegs as LiveLegInput[]);
+  type LegWithClock = LiveLegInput & { match_clock?: string | null };
+  const updates = await runLiveCycle(activeLegs as LegWithClock[]);
   const affectedBetIds = new Set<string>();
 
   for (const upd of updates) {
-    const prev = (activeLegs as LiveLegInput[]).find((l) => l.id === upd.legId);
+    const prev = (activeLegs as LegWithClock[]).find((l) => l.id === upd.legId);
     if (!prev) continue;
 
     await supabaseAdmin
@@ -265,14 +279,56 @@ async function executeWorkerCycle() {
       })
       .eq('id', upd.legId);
 
+    const { data: betRow } = await supabaseAdmin
+      .from('bets')
+      .select('user_id')
+      .eq('id', prev.bet_id)
+      .single();
+    if (!betRow) continue;
+
+    // 1. Match phase transition notification (start, halftime, quarter break/resume)
+    const phasePush = detectMatchPhasePush({
+      sport: prev.sport,
+      matchName: prev.match_name || 'Partido',
+      prevStatus: prev.status,
+      newStatus: upd.newStatus,
+      prevClock: prev.match_clock,
+      newClock: upd.matchClock,
+      matchScore: upd.matchScore,
+    });
+    if (phasePush) {
+      const matchKey = upd.matchExternalId || prev.match_external_id || prev.match_name;
+      const dedupeKey = `${betRow.user_id}:${matchKey}:${phasePush.key}`;
+      if (markMatchPhaseSent(dedupeKey)) {
+        const { data: subs } = await supabaseAdmin
+          .from('push_subscriptions')
+          .select('endpoint, p256dh, auth')
+          .eq('user_id', betRow.user_id);
+        for (const sub of subs ?? []) {
+          const res = await sendWebPush(sub, { title: phasePush.title, body: phasePush.body });
+          if (res.gone) {
+            await supabaseAdmin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+          }
+        }
+      }
+    }
+
+    // 2. Leg won / lost notification with accurate remainingLegs
     if (prev.status !== upd.newStatus && (upd.newStatus === 'won' || upd.newStatus === 'lost')) {
       affectedBetIds.add(prev.bet_id);
-      const { data: betRow } = await supabaseAdmin
-        .from('bets')
-        .select('user_id')
-        .eq('id', prev.bet_id)
-        .single();
-      if (!betRow) continue;
+
+      const { count: remainingCount } = await supabaseAdmin
+        .from('bet_legs')
+        .select('id', { count: 'exact', head: true })
+        .eq('bet_id', prev.bet_id)
+        .in('status', ['pending', 'live']);
+
+      const remainingLegs = remainingCount ?? 0;
+
+      // Skip leg_won push if 0 remaining because bet_won sends the celebration push right below
+      if (upd.newStatus === 'won' && remainingLegs === 0) {
+        continue;
+      }
 
       const { data: subs } = await supabaseAdmin
         .from('push_subscriptions')
@@ -284,6 +340,7 @@ async function executeWorkerCycle() {
         subjectName: prev.player_name,
         targetValue: prev.target_value,
         marketLabel: prev.market_type.toLowerCase(),
+        remainingLegs,
       });
 
       for (const sub of subs ?? []) {
