@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   clearLiveCache,
+  evaluateLegStatus,
   resolveMatchExternalId,
   runLiveCycle,
   type LiveLegInput,
@@ -816,5 +817,24 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     expect(updates[4]).toMatchObject({ legId: 'leg-chelsea-corners', currentValue: 5, newStatus: 'won' });
     // Liverpool or Draw (1-1) -> won
     expect(updates[5]).toMatchObject({ legId: 'leg-liv-dc', currentValue: 1, newStatus: 'won' });
+  });
+
+  it('never settles Doble oportunidad or Ganador before full time even with operator >=', () => {
+    const legDc: LiveLegInput = {
+      id: 'leg-dc-live',
+      bet_id: 'b-dc',
+      sport: 'football',
+      league: 'Premier League',
+      player_name: 'X2',
+      market_type: 'Doble oportunidad',
+      operator: '>=',
+      target_value: 1,
+      current_value: 0,
+      status: 'live',
+    };
+    // Minute 1 at 0-0 -> currentValue is 1, but NOT final -> MUST stay live!
+    expect(evaluateLegStatus(legDc, 1, false, true)).toBe('live');
+    // Full time LIV 0 - CHE 3 -> currentValue is 0 -> MUST be lost!
+    expect(evaluateLegStatus(legDc, 0, true, true)).toBe('lost');
   });
 });
