@@ -379,6 +379,11 @@ export function App() {
   function handleMarkLegWon(betId: string, legId: string) {
     const target = bets.find((b) => b.id === betId);
     const leg = target?.legs.find((l) => l.id === legId);
+    const willAllWin =
+      target &&
+      target.legs.length > 0 &&
+      target.legs.every((l) => l.id === legId || l.status === 'won' || l.status === 'void');
+
     setBets((prev) =>
       prev.map((b) =>
         b.id === betId
@@ -391,7 +396,16 @@ export function App() {
           : b
       )
     );
-    updateLegStatusRemote(legId, 'won', leg?.target_value).catch(() => {});
+    updateLegStatusRemote(legId, 'won', leg?.target_value)
+      .then(() => {
+        if (willAllWin) {
+          handleWinParlay(betId);
+        }
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error actualizando línea');
+        refreshFromBackend();
+      });
   }
 
   function handleMarkLegLost(betId: string, legId: string) {
@@ -408,8 +422,12 @@ export function App() {
           : b
       )
     );
-    updateLegStatusRemote(legId, 'lost').catch(() => {});
-    settleBetLostRemote(betId).catch(() => {});
+    Promise.all([updateLegStatusRemote(legId, 'lost'), settleBetLostRemote(betId)])
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error cerrando línea');
+        refreshFromBackend();
+      });
     toast.error('Línea marcada como perdida');
   }
 
@@ -426,7 +444,12 @@ export function App() {
           : b
       )
     );
-    settleBetLostRemote(betId).catch(() => {});
+    settleBetLostRemote(betId)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error cerrando ticket');
+        refreshFromBackend();
+      });
     toast.error('Ticket cerrado como perdido');
   }
 

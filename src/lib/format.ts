@@ -52,3 +52,10 @@ export function parseColombianMoneyInput(raw: string): number {
   const val = Number(digitsOnly);
   return Number.isFinite(val) ? val : 0;
 }
+
+export function parseOddsInput(raw: string): number {
+  const normalized = raw.trim().replace(',', '.');
+  const val = Number(normalized);
+  if (!Number.isFinite(val) || val < 1) return 1;
+  return val;
+}
