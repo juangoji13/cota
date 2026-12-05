@@ -51,13 +51,26 @@ export function ScannerDrawer({
         }
       }
 
-      const res = await fetch(`${workerUrl}/api/scan`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
-        }),
-      });
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+      let res: Response;
+      try {
+        res = await fetch(`${workerUrl}/api/scan`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
+          }),
+          signal: controller.signal,
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw new Error('El escáner tardó demasiado. Intenta de nuevo o anota a mano.');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
