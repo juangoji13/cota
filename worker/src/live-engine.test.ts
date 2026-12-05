@@ -635,4 +635,186 @@ describe('Live Worker & Web Push (Gate 3)', () => {
     expect(msgWithRemaining.body).toContain('Faltan 3 líneas');
     expect(msgWithRemaining.body).not.toContain('Todas las líneas');
   });
+
+  it('evaluates NBA 2PM (not PTS), FTM vs FTA, and Football fouls drawn / team corners / team double chance', async () => {
+    clearLiveCache();
+    const mockFetch = vi.fn(async (url: string) => {
+      if (url.includes('basketball/nba/summary')) {
+        return {
+          ok: true,
+          json: async () => ({
+            header: {
+              id: '401999111',
+              competitions: [
+                {
+                  status: { type: { state: 'in', shortDetail: 'Q2 4:00' } },
+                  competitors: [
+                    { homeAway: 'home', score: '55', team: { displayName: 'Philadelphia 76ers' } },
+                    { homeAway: 'away', score: '52', team: { displayName: 'Atlanta Hawks' } },
+                  ],
+                },
+              ],
+            },
+            boxscore: {
+              players: [
+                {
+                  statistics: [
+                    {
+                      labels: ['PTS', 'REB', 'OREB', 'AST', 'FG', '3PT', 'FT', 'PF'],
+                      // 10 PTS, 4 FG made (1 three + 3 two-pointers = 3 2PM), 5-6 FT (5 made, 6 attempted)
+                      athletes: [
+                        {
+                          athlete: { displayName: 'Aaron Wiggins' },
+                          stats: ['10', '3', '1', '2', '4-9', '1-3', '5-6', '2'],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          header: {
+            id: '401999222',
+            competitions: [
+              {
+                status: { type: { state: 'post', shortDetail: 'FT' } },
+                competitors: [
+                  { homeAway: 'home', score: '1', team: { displayName: 'Chelsea FC' } },
+                  { homeAway: 'away', score: '1', team: { displayName: 'Liverpool FC' } },
+                ],
+              },
+            ],
+          },
+          boxscore: {
+            teams: [
+              {
+                team: { displayName: 'Chelsea FC' },
+                statistics: [{ name: 'wonCorners', displayValue: '5' }],
+              },
+              {
+                team: { displayName: 'Liverpool FC' },
+                statistics: [{ name: 'wonCorners', displayValue: '7' }],
+              },
+            ],
+          },
+          rosters: [
+            {
+              roster: [
+                {
+                  athlete: { displayName: 'Bradley Barcola' },
+                  stats: [
+                    { name: 'foulsSuffered', value: 2 },
+                    { name: 'foulsCommitted', value: 1 },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      };
+    });
+
+    const updates = await runLiveCycle(
+      [
+        {
+          id: 'leg-2pm',
+          bet_id: 'b-nba',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401999111',
+          player_name: 'Aaron Wiggins',
+          market_type: 'Tiros de 2 puntos',
+          operator: '>=',
+          target_value: 3.5,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-ftm',
+          bet_id: 'b-nba',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401999111',
+          player_name: 'Aaron Wiggins',
+          market_type: 'Tiros libres',
+          operator: '>=',
+          target_value: 5.5,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-fta',
+          bet_id: 'b-nba',
+          sport: 'nba',
+          league: 'NBA',
+          match_external_id: '401999111',
+          player_name: 'Aaron Wiggins',
+          market_type: 'Tiros libres intentados',
+          operator: '>=',
+          target_value: 6,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-fd',
+          bet_id: 'b-fut',
+          sport: 'football',
+          league: 'Premier League',
+          match_external_id: '401999222',
+          player_name: 'Bradley Barcola',
+          market_type: 'Faltas ganadas',
+          operator: '>=',
+          target_value: 1,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-chelsea-corners',
+          bet_id: 'b-fut',
+          sport: 'football',
+          league: 'Premier League',
+          match_external_id: '401999222',
+          player_name: 'Chelsea FC',
+          market_type: 'Córners',
+          operator: '>=',
+          target_value: 3.5,
+          current_value: 0,
+          status: 'live',
+        },
+        {
+          id: 'leg-liv-dc',
+          bet_id: 'b-fut',
+          sport: 'football',
+          league: 'Premier League',
+          match_external_id: '401999222',
+          player_name: 'Liverpool FC o Empate',
+          market_type: 'Doble oportunidad',
+          operator: '=',
+          target_value: 1,
+          current_value: 0,
+          status: 'live',
+        },
+      ],
+      mockFetch as unknown as typeof fetch
+    );
+
+    // 2PM is 3 (NOT 10 PTS!), so >= 3.5 stays live
+    expect(updates[0]).toMatchObject({ legId: 'leg-2pm', currentValue: 3, newStatus: 'live' });
+    // FTM is 5 (NOT 6 FTA!), so >= 5.5 stays live
+    expect(updates[1]).toMatchObject({ legId: 'leg-ftm', currentValue: 5, newStatus: 'live' });
+    // FTA is 6, so >= 6 is won
+    expect(updates[2]).toMatchObject({ legId: 'leg-fta', currentValue: 6, newStatus: 'won' });
+    // Fouls drawn is 2 -> won
+    expect(updates[3]).toMatchObject({ legId: 'leg-fd', currentValue: 2, newStatus: 'won' });
+    // Chelsea corners only (5, not 12) -> won
+    expect(updates[4]).toMatchObject({ legId: 'leg-chelsea-corners', currentValue: 5, newStatus: 'won' });
+    // Liverpool or Draw (1-1) -> won
+    expect(updates[5]).toMatchObject({ legId: 'leg-liv-dc', currentValue: 1, newStatus: 'won' });
+  });
 });
