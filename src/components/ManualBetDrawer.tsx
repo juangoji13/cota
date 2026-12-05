@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
-import { formatAmount, parseColombianMoneyInput } from '../lib/format';
+import { formatAmount, parseColombianMoneyInput, parseOddsInput } from '../lib/format';
 import type { Bet, Bookmaker, SportType } from '../types/cota';
 
 interface ManualBetDrawerProps {
@@ -37,7 +37,7 @@ export function ManualBetDrawer({
   }, [open, bookmakers, bookmakerId]);
 
   const numericStake = parseColombianMoneyInput(stake);
-  const numericOdds = Math.max(1, Number(odds) || 1);
+  const numericOdds = parseOddsInput(odds);
   const potential = calculatePotentialPayout(numericStake, numericOdds, isFreebet);
 
   function handleSubmit(e: React.FormEvent) {
