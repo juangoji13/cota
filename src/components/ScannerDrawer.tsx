@@ -1,5 +1,5 @@
-import { AlertTriangle, Upload, X } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, ClipboardPaste, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
@@ -33,94 +33,147 @@ export function ScannerDrawer({
   const [draft, setDraft] = useState<ScannedTicket | null>(null);
   const [isDuplicate, setIsDuplicate] = useState(false);
 
-  async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    const selected = Array.from(files).slice(0, 3);
-    setScanning(true);
+  const handleFiles = useCallback(
+    async (files: FileList | File[] | null) => {
+      if (!files || files.length === 0 || scanning) return;
+      const selected = Array.from(files).slice(0, 3);
+      setScanning(true);
 
-    try {
-      const compressed = await Promise.all(selected.map((f) => compressImageToWebP(f, 1080)));
-      setPreviews(compressed.map((c) => c.previewUrl));
-
-      const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (isSupabaseConfigured && supabase) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData.session?.access_token) {
-          headers.Authorization = `Bearer ${sessionData.session.access_token}`;
-        }
-      }
-
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 35000);
-      let res: Response;
       try {
-        res = await fetch(`${workerUrl}/api/scan`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
-          }),
-          signal: controller.signal,
-        });
+        const compressed = await Promise.all(selected.map((f) => compressImageToWebP(f, 1080)));
+        setPreviews(compressed.map((c) => c.previewUrl));
+
+        const workerUrl = import.meta.env.VITE_WORKER_URL || 'http://localhost:8787';
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (isSupabaseConfigured && supabase) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (sessionData.session?.access_token) {
+            headers.Authorization = `Bearer ${sessionData.session.access_token}`;
+          }
+        }
+
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 35000);
+        let res: Response;
+        try {
+          res = await fetch(`${workerUrl}/api/scan`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              images: compressed.map((c) => ({ mimeType: c.mimeType, base64: c.base64 })),
+            }),
+            signal: controller.signal,
+          });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            throw new Error('El escáner tardó demasiado. Intenta de nuevo o anota a mano.');
+          }
+          throw err;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          const msg =
+            typeof errBody.error === 'string' && !errBody.error.trim().startsWith('[')
+              ? errBody.error
+              : 'No pudimos leer la captura con claridad. Intenta con otra imagen.';
+          throw new Error(msg);
+        }
+
+        const data = (await res.json()) as ScannedTicket;
+        const dedupedLegs = deduplicateLegs(data.legs);
+        const uniqueMatches = new Set(dedupedLegs.map((l) => l.match_name.trim().toLowerCase()));
+        const isSingleMatchBB =
+          dedupedLegs.length >= 2 &&
+          uniqueMatches.size === 1 &&
+          dedupedLegs.every((l) => l.is_bet_builder || l.leg_odds <= 1.01);
+
+        const fixStake = (val: number) => {
+          if (!Number.isInteger(val) && val > 0 && val < 1000) {
+            const dec = val.toString().split('.')[1] ?? '';
+            if (dec.length === 3) return Math.round(val * 1000);
+          }
+          return Math.round(val);
+        };
+
+        const cleanDraft: ScannedTicket = {
+          ...data,
+          stake: fixStake(data.stake),
+          actual_payout: fixStake(data.actual_payout),
+          legs: isSingleMatchBB
+            ? dedupedLegs.map((l) => ({
+                ...l,
+                is_bet_builder: true,
+                group_odds: l.group_odds ?? data.total_odds,
+              }))
+            : dedupedLegs,
+        };
+        setDraft(cleanDraft);
+        setIsDuplicate(detectDuplicateTicket(cleanDraft, existingBets));
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          throw new Error('El escáner tardó demasiado. Intenta de nuevo o anota a mano.');
-        }
-        throw err;
+        setPreviews([]);
+        setDraft(null);
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo conectar con el escáner IA. Usa "Anotar a mano".'
+        );
       } finally {
-        clearTimeout(timeoutId);
+        setScanning(false);
       }
+    },
+    [existingBets, scanning]
+  );
 
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        const msg =
-          typeof errBody.error === 'string' && !errBody.error.trim().startsWith('[')
-            ? errBody.error
-            : 'No pudimos leer la captura con claridad. Intenta con otra imagen.';
-        throw new Error(msg);
-      }
-
-      const data = (await res.json()) as ScannedTicket;
-      const dedupedLegs = deduplicateLegs(data.legs);
-      const uniqueMatches = new Set(dedupedLegs.map((l) => l.match_name.trim().toLowerCase()));
-      const isSingleMatchBB =
-        dedupedLegs.length >= 2 &&
-        uniqueMatches.size === 1 &&
-        dedupedLegs.every((l) => l.is_bet_builder || l.leg_odds <= 1.01);
-
-      const fixStake = (val: number) => {
-        if (!Number.isInteger(val) && val > 0 && val < 1000) {
-          const dec = val.toString().split('.')[1] ?? '';
-          if (dec.length === 3) return Math.round(val * 1000);
+  useEffect(() => {
+    if (!open || draft || scanning) return;
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) imageFiles.push(f);
         }
-        return Math.round(val);
-      };
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        handleFiles(imageFiles);
+      }
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [open, draft, scanning, handleFiles]);
 
-      const cleanDraft: ScannedTicket = {
-        ...data,
-        stake: fixStake(data.stake),
-        actual_payout: fixStake(data.actual_payout),
-        legs: isSingleMatchBB
-          ? dedupedLegs.map((l) => ({
-              ...l,
-              is_bet_builder: true,
-              group_odds: l.group_odds ?? data.total_odds,
-            }))
-          : dedupedLegs,
-      };
-      setDraft(cleanDraft);
-      setIsDuplicate(detectDuplicateTicket(cleanDraft, existingBets));
-    } catch (err) {
-      setPreviews([]);
-      setDraft(null);
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo conectar con el escáner IA. Usa "Anotar a mano".'
-      );
-    } finally {
-      setScanning(false);
+  async function handlePasteFromClipboard() {
+    if (scanning) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      toast.error('Mantén presionado el campo o usa Ctrl+V para pegar la imagen');
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      const imageFiles: File[] = [];
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((t) => t.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          const ext = imageType.split('/')[1] || 'png';
+          imageFiles.push(
+            new File([blob], `captura-${Date.now()}.${ext}`, { type: imageType })
+          );
+        }
+      }
+      if (imageFiles.length === 0) {
+        toast.error('No hay ninguna imagen copiada en el portapapeles');
+        return;
+      }
+      await handleFiles(imageFiles);
+    } catch {
+      toast.error('Permite pegar o copia primero una captura de pantalla');
     }
   }
 
@@ -228,22 +281,34 @@ export function ScannerDrawer({
 
           <div className="overflow-y-auto px-5 py-5 space-y-5">
             {!draft ? (
-              <label className="flex flex-col items-center justify-center border border-dashed border-[var(--cota-border)] rounded-2xl py-12 px-6 cursor-pointer hover:border-[var(--cota-ink)] transition-colors">
-                <Upload className="w-6 h-6 text-[var(--cota-ink)]" />
-                <span className="mt-3 text-sm font-medium">
-                  {scanning ? 'Analizando capturas...' : 'Selecciona 1 a 3 capturas'}
-                </span>
-                <span className="mt-1 text-xs text-[var(--cota-muted)]">
-                  BetPlay, RushBet o Betano
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => handleFiles(e.target.files)}
-                />
-              </label>
+              <div className="space-y-3">
+                <label className="flex flex-col items-center justify-center border border-dashed border-[var(--cota-border)] rounded-2xl py-10 px-6 cursor-pointer hover:border-[var(--cota-ink)] transition-colors">
+                  <Upload className="w-6 h-6 text-[var(--cota-ink)]" />
+                  <span className="mt-3 text-sm font-medium">
+                    {scanning ? 'Analizando capturas...' : 'Selecciona 1 a 3 capturas'}
+                  </span>
+                  <span className="mt-1 text-xs text-[var(--cota-muted)]">
+                    BetPlay, RushBet o Betano
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => handleFiles(e.target.files)}
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={scanning}
+                  onClick={handlePasteFromClipboard}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] text-sm font-medium inline-flex items-center justify-center gap-2 hover:border-[var(--cota-ink)] transition-colors disabled:opacity-50"
+                >
+                  <ClipboardPaste className="w-4 h-4" />
+                  <span>{scanning ? 'Procesando...' : 'Pegar captura copiada'}</span>
+                </button>
+              </div>
             ) : (
               <>
                 {isDuplicate && (
