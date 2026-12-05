@@ -1,9 +1,9 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
-import { formatAmount } from '../lib/format';
+import { formatAmount, parseColombianMoneyInput } from '../lib/format';
 import type { Bet, Bookmaker, SportType } from '../types/cota';
 
 interface ManualBetDrawerProps {
@@ -19,7 +19,7 @@ export function ManualBetDrawer({
   bookmakers,
   onSaveBet,
 }: ManualBetDrawerProps) {
-  const [bookmakerId, setBookmakerId] = useState(bookmakers[0]?.id ?? 'bk-betplay');
+  const [bookmakerId, setBookmakerId] = useState(bookmakers[0]?.id ?? '');
   const [sport, setSport] = useState<SportType>('nba');
   const [matchName, setMatchName] = useState('');
   const [playerName, setPlayerName] = useState('');
@@ -29,7 +29,14 @@ export function ManualBetDrawer({
   const [odds, setOdds] = useState('1.90');
   const [isFreebet, setIsFreebet] = useState(false);
 
-  const numericStake = Number(stake) || 0;
+  useEffect(() => {
+    if (!open || bookmakers.length === 0) return;
+    if (!bookmakers.some((b) => b.id === bookmakerId)) {
+      setBookmakerId(bookmakers[0].id);
+    }
+  }, [open, bookmakers, bookmakerId]);
+
+  const numericStake = parseColombianMoneyInput(stake);
   const numericOdds = Math.max(1, Number(odds) || 1);
   const potential = calculatePotentialPayout(numericStake, numericOdds, isFreebet);
 
@@ -53,6 +60,10 @@ export function ManualBetDrawer({
       return;
     }
     const bk = bookmakers.find((b) => b.id === bookmakerId) ?? bookmakers[0];
+    if (!bk) {
+      toast.error('No hay casas de apuestas disponibles');
+      return;
+    }
     const betId = `bet-${Date.now()}`;
     const bet: Bet = {
       id: betId,
@@ -182,10 +193,11 @@ export function ManualBetDrawer({
               <div>
                 <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   value={stake}
                   onChange={(e) => setStake(e.target.value)}
-                  className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
+                  className="w-full border-b border-[var(--cota-border)] py-2 text-base tabular-nums bg-transparent outline-none"
                 />
               </div>
               <div>
@@ -217,7 +229,7 @@ export function ManualBetDrawer({
 
             <button
               type="submit"
-              className="w-full bg-[#111111] text-white py-3.5 rounded-full text-sm font-medium"
+              className="w-full bg-[var(--cota-ink)] text-[var(--cota-bg)] py-3.5 rounded-full text-sm font-medium"
             >
               Guardar ticket
             </button>

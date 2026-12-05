@@ -280,7 +280,12 @@ export function App() {
         )
       );
     }
-    updateBetRemote(updated).catch(() => {});
+    updateBetRemote(updated)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error actualizando ticket');
+        refreshFromBackend();
+      });
   }
 
   function handleAdjustBalance(bookmakerId: string, targetBalance: number) {
@@ -438,7 +443,12 @@ export function App() {
         .then(() => refreshFromBackend())
         .catch(() => {});
     } else {
-      updateBetRemote(updated).catch(() => {});
+      updateBetRemote(updated)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error actualizando ticket');
+        refreshFromBackend();
+      });
     }
 
     if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0) {
@@ -492,7 +502,12 @@ export function App() {
       ...prev,
     ]);
     setWalletImpactKey((k) => k + 1);
-    cashoutBetRemote(betId, amount).catch(() => {});
+    cashoutBetRemote(betId, amount)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error registrando Cash Out');
+        refreshFromBackend();
+      });
   }
 
   function handleWinParlay(betId: string) {
@@ -530,7 +545,12 @@ export function App() {
       ...prev,
     ]);
     setWalletImpactKey((k) => k + 1);
-    settleBetWonRemote(betId).catch(() => {});
+    settleBetWonRemote(betId)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error liquidando ticket ganado');
+        refreshFromBackend();
+      });
   }
 
   if (pathname.startsWith('/p/')) {

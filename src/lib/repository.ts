@@ -137,12 +137,14 @@ export async function placeBetRemote(bet: Bet): Promise<string | null> {
 
 export async function cashoutBetRemote(betId: string, amount: number): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  await supabase.rpc('cashout_bet', { p_bet_id: betId, p_amount: amount });
+  const { error } = await supabase.rpc('cashout_bet', { p_bet_id: betId, p_amount: amount });
+  if (error) throw new Error(error.message);
 }
 
 export async function settleBetWonRemote(betId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  await supabase.rpc('settle_bet_won', { p_bet_id: betId });
+  const { error } = await supabase.rpc('settle_bet_won', { p_bet_id: betId });
+  if (error) throw new Error(error.message);
 }
 
 export async function moveMoneyRemote(
@@ -176,15 +178,17 @@ export async function updateLegStatusRemote(
   const patch: Record<string, unknown> = { status };
   if (typeof currentValue === 'number') patch.current_value = currentValue;
   if (status === 'void') patch.leg_odds = 1;
-  await supabase.from('bet_legs').update(patch).eq('id', legId);
+  const { error } = await supabase.from('bet_legs').update(patch).eq('id', legId);
+  if (error) throw new Error(error.message);
 }
 
 export async function settleBetLostRemote(betId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  await supabase
+  const { error } = await supabase
     .from('bets')
     .update({ status: 'lost', actual_payout: 0, settled_at: new Date().toISOString() })
     .eq('id', betId);
+  if (error) throw new Error(error.message);
 }
 
 export async function voidBetRemote(betId: string): Promise<void> {
@@ -205,11 +209,27 @@ export async function updateBetRemote(bet: Bet): Promise<void> {
     p_settled_at: bet.settled_at ?? null,
   });
   if (error) throw new Error(error.message);
+
+  // Sync removed legs if any were deleted in EditBetDrawer
+  const keepIds = bet.legs.map((l) => l.id).filter(Boolean);
+  if (keepIds.length > 0) {
+    const { data: existingLegs } = await supabase
+      .from('bet_legs')
+      .select('id')
+      .eq('bet_id', bet.id);
+    const toDelete = (existingLegs ?? [])
+      .map((r: { id: string }) => r.id)
+      .filter((id) => !keepIds.includes(id));
+    if (toDelete.length > 0) {
+      await supabase.from('bet_legs').delete().in('id', toDelete);
+    }
+  }
 }
 
 export async function toggleBookmakerRemote(bookmakerId: string, isActive: boolean): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
-  await supabase.from('bookmakers').update({ is_active: isActive }).eq('id', bookmakerId);
+  const { error } = await supabase.from('bookmakers').update({ is_active: isActive }).eq('id', bookmakerId);
+  if (error) throw new Error(error.message);
 }
 
 export async function updatePrivacyRemote(privacyMode: boolean): Promise<void> {

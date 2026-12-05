@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
-import { formatAmount } from '../lib/format';
+import { formatAmount, parseColombianMoneyInput } from '../lib/format';
 import type { Bet } from '../types/cota';
 
 interface EditBetDrawerProps {
@@ -26,7 +26,7 @@ export function EditBetDrawer({ bet, onOpenChange, onSaveEdit }: EditBetDrawerPr
 
   if (!bet) return null;
 
-  const numericStake = Math.max(0, Number(stake) || 0);
+  const numericStake = Math.max(0, parseColombianMoneyInput(stake));
   const numericOdds = Math.max(1, Number(totalOdds) || 1);
   const potential = calculatePotentialPayout(numericStake, numericOdds, bet.is_freebet);
 
@@ -51,6 +51,7 @@ export function EditBetDrawer({ bet, onOpenChange, onSaveEdit }: EditBetDrawerPr
       stake: numericStake,
       total_odds: numericOdds,
       potential_payout: potential,
+      actual_payout: bet.status === 'won' ? potential : bet.actual_payout,
       legs,
     };
     onSaveEdit(updated, stakeDelta);
@@ -76,10 +77,11 @@ export function EditBetDrawer({ bet, onOpenChange, onSaveEdit }: EditBetDrawerPr
               <div>
                 <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto jugado</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   value={stake}
                   onChange={(e) => setStake(e.target.value)}
-                  className="w-full border-b border-[var(--cota-border)] py-2 text-sm tabular-nums outline-none"
+                  className="w-full border-b border-[var(--cota-border)] py-2 text-base tabular-nums bg-transparent outline-none"
                 />
               </div>
               <div>
@@ -123,7 +125,7 @@ export function EditBetDrawer({ bet, onOpenChange, onSaveEdit }: EditBetDrawerPr
 
             <button
               type="submit"
-              className="w-full bg-[#111111] text-white py-3.5 rounded-full text-sm font-medium"
+              className="w-full bg-[var(--cota-ink)] text-[var(--cota-bg)] py-3.5 rounded-full text-sm font-medium"
             >
               Guardar cambios
             </button>
