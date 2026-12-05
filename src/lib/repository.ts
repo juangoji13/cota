@@ -152,13 +152,14 @@ export async function moveMoneyRemote(
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   const { data: userRes } = await supabase.auth.getUser();
-  if (!userRes.user) return;
-  await supabase.from('wallet_transactions').insert({
+  if (!userRes.user) throw new Error('Sesión expirada');
+  const { error } = await supabase.from('wallet_transactions').insert({
     user_id: userRes.user.id,
     bookmaker_id: bookmakerId,
     type,
     amount,
   });
+  if (error) throw new Error(error.message);
 }
 
 export async function shareBetRemote(betId: string): Promise<void> {

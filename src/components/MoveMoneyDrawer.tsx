@@ -1,8 +1,8 @@
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
-import { formatAmount } from '../lib/format';
+import { formatAmount, parseColombianMoneyInput } from '../lib/format';
 import type { Bookmaker } from '../types/cota';
 
 interface MoveMoneyDrawerProps {
@@ -20,23 +20,37 @@ export function MoveMoneyDrawer({
   privacyMode,
   onMoveMoney,
 }: MoveMoneyDrawerProps) {
-  const [bookmakerId, setBookmakerId] = useState(bookmakers[0]?.id ?? 'bk-betplay');
-  const [type, setType] = useState<'deposit' | 'withdrawal'>('deposit');
+  const [bookmakerId, setBookmakerId] = useState(bookmakers[0]?.id ?? '');
+  const [type, setType] = useState<'deposit' | 'withdrawal'>('withdrawal');
   const [amount, setAmount] = useState('100000');
+
+  useEffect(() => {
+    if (!open || bookmakers.length === 0) return;
+    const stillValid = bookmakers.some((b) => b.id === bookmakerId);
+    if (!stillValid) {
+      const withBalance = bookmakers.find((b) => b.is_active && b.current_balance > 0);
+      setBookmakerId((withBalance ?? bookmakers[0]).id);
+    }
+  }, [open, bookmakers, bookmakerId]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const num = Number(amount);
+    const targetBookmaker = bookmakers.find((b) => b.id === bookmakerId) ?? bookmakers[0];
+    if (!targetBookmaker) {
+      toast.error('No hay casas de apuestas disponibles');
+      return;
+    }
+
+    const num = parseColombianMoneyInput(amount);
     if (!Number.isFinite(num) || num <= 0) {
       toast.error('Ingresa un monto válido');
       return;
     }
-    const targetBookmaker = bookmakers.find((b) => b.id === bookmakerId);
-    if (type === 'withdrawal' && targetBookmaker && num > targetBookmaker.current_balance) {
+    if (type === 'withdrawal' && num > targetBookmaker.current_balance) {
       toast.error('Saldo insuficiente en esta casa');
       return;
     }
-    onMoveMoney(bookmakerId, type, num);
+    onMoveMoney(targetBookmaker.id, type, num);
     onOpenChange(false);
     toast.success(type === 'deposit' ? 'Depósito registrado' : 'Retiro registrado');
   }
@@ -45,7 +59,7 @@ export function MoveMoneyDrawer({
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 bg-black/35 z-50" />
-        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] rounded-t-3xl max-w-md mx-auto">
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[var(--cota-bg)] text-[var(--cota-ink)] rounded-t-3xl max-w-md mx-auto">
           <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-[var(--cota-border)]" />
           <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--cota-border)]">
             <Drawer.Title className="text-base font-semibold">Mover dinero</Drawer.Title>
@@ -77,7 +91,7 @@ export function MoveMoneyDrawer({
               <select
                 value={bookmakerId}
                 onChange={(e) => setBookmakerId(e.target.value)}
-                className="w-full border-b border-[var(--cota-border)] py-2 text-sm bg-transparent outline-none"
+                className="w-full border-b border-[var(--cota-border)] py-2 text-base bg-transparent outline-none"
               >
                 {bookmakers.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -90,16 +104,17 @@ export function MoveMoneyDrawer({
             <div>
               <label className="block text-xs text-[var(--cota-muted)] mb-1">Monto</label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full border-b border-[var(--cota-border)] py-2 text-lg font-semibold tabular-nums outline-none"
+                className="w-full border-b border-[var(--cota-border)] py-2 text-lg font-semibold tabular-nums bg-transparent outline-none"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full bg-[#111111] text-white py-3.5 rounded-full text-sm font-medium"
+              className="w-full bg-[var(--cota-ink)] text-[var(--cota-bg)] py-3.5 rounded-full text-sm font-medium"
             >
               Confirmar movimiento
             </button>

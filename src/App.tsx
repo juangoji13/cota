@@ -363,7 +363,12 @@ export function App() {
       },
       ...prev,
     ]);
-    moveMoneyRemote(bookmakerId, type, amount).catch(() => {});
+    moveMoneyRemote(bookmakerId, type, amount)
+      .then(() => refreshFromBackend())
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error registrando movimiento');
+        refreshFromBackend();
+      });
   }
 
   function handleMarkLegWon(betId: string, legId: string) {
