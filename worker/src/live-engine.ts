@@ -144,7 +144,42 @@ export const FOOTBALL_LEAGUE_SLUGS: Record<string, string> = {
   Bundesliga: 'ger.1',
   'Ligue 1': 'fra.1',
   'Primeira Liga': 'por.1',
+  'Champions League': 'uefa.champions',
+  'Europa League': 'uefa.europa',
+  'Conference League': 'uefa.europa.conf',
+  'Liga BetPlay': 'col.1',
+  'Primera A': 'col.1',
+  'Copa Libertadores': 'conmebol.libertadores',
+  'Copa Sudamericana': 'conmebol.sudamericana',
+  MLS: 'usa.1',
+  'Liga MX': 'mex.1',
+  Brasileirao: 'bra.1',
+  Eredivisie: 'ned.1',
+  'FA Cup': 'eng.fa',
+  'Copa del Rey': 'esp.copa_del_rey',
 };
+
+export function resolveFootballLeagueSlug(league: string): string {
+  if (FOOTBALL_LEAGUE_SLUGS[league]) return FOOTBALL_LEAGUE_SLUGS[league];
+  const low = league.toLowerCase();
+  if (low.includes('champions')) return 'uefa.champions';
+  if (low.includes('europa') && low.includes('conf')) return 'uefa.europa.conf';
+  if (low.includes('europa')) return 'uefa.europa';
+  if (low.includes('betplay') || low.includes('colombia')) return 'col.1';
+  if (low.includes('libertadores')) return 'conmebol.libertadores';
+  if (low.includes('sudamericana')) return 'conmebol.sudamericana';
+  if (low.includes('premier')) return 'eng.1';
+  if (low.includes('laliga') || low.includes('la liga')) return 'esp.1';
+  if (low.includes('serie a')) return 'ita.1';
+  if (low.includes('bundesliga')) return 'ger.1';
+  if (low.includes('ligue 1')) return 'fra.1';
+  if (low.includes('primeira')) return 'por.1';
+  if (low.includes('mls')) return 'usa.1';
+  if (low.includes('mx')) return 'mex.1';
+  if (low.includes('brasil')) return 'bra.1';
+  if (low.includes('eredivisie')) return 'ned.1';
+  return 'eng.1';
+}
 
 export interface LiveLegInput {
   id: string;
@@ -242,7 +277,7 @@ export async function resolveMatchExternalId(
       ? 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
       : sport === 'baseball'
         ? 'https://site.web.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
-        : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${FOOTBALL_LEAGUE_SLUGS[league] ?? 'eng.1'}/scoreboard`;
+        : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${resolveFootballLeagueSlug(league)}/scoreboard`;
 
   const raw = await fetchWithCache(
     `scoreboard:${sport}:${league}`,
@@ -800,7 +835,7 @@ export async function runLiveCycle(
           matchScore,
         });
       } else {
-        const slug = FOOTBALL_LEAGUE_SLUGS[leg.league] ?? 'eng.1';
+        const slug = resolveFootballLeagueSlug(leg.league);
         const url = `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${matchId}`;
         const raw = await fetchWithCache(`football:${slug}:${matchId}`, async () => {
           const res = await fetchFn(url, {

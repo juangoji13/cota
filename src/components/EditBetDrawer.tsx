@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import { calculatePotentialPayout } from '../lib/finance';
-import { formatAmount, parseColombianMoneyInput } from '../lib/format';
+import { formatAmount, parseColombianMoneyInput, parseOddsInput } from '../lib/format';
 import type { Bet } from '../types/cota';
 
 interface EditBetDrawerProps {
@@ -27,7 +27,7 @@ export function EditBetDrawer({ bet, onOpenChange, onSaveEdit }: EditBetDrawerPr
   if (!bet) return null;
 
   const numericStake = Math.max(0, parseColombianMoneyInput(stake));
-  const numericOdds = Math.max(1, Number(totalOdds) || 1);
+  const numericOdds = parseOddsInput(totalOdds);
   const potential = calculatePotentialPayout(numericStake, numericOdds, bet.is_freebet);
 
   function handleRemoveLeg(legId: string) {

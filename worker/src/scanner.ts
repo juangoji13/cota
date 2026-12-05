@@ -20,7 +20,7 @@ Devuelve ÚNICAMENTE un objeto JSON con EXACTAMENTE esta estructura y nombres de
   "legs": [
     {
       "sport": "nba" | "football" | "baseball",
-      "league": "NBA" | "MLB" | "Premier League" | "LaLiga" | "Serie A" | "Bundesliga" | "Ligue 1" | "Primeira Liga",
+      "league": "NBA" | "MLB" | "Premier League" | "LaLiga" | "Serie A" | "Bundesliga" | "Ligue 1" | "Primeira Liga" | "Champions League" | "Europa League" | "Liga BetPlay" | "Copa Libertadores" | "MLS" | "Liga MX" | "Brasileirao" | "Eredivisie",
       "match_name": "Equipo Local vs. Equipo Visitante",
       "player_name": "Nombre Jugador o Equipo Elegido" | null,
       "market_type": "Puntos" | "Rebotes" | "Rebotes ofensivos" | "Rebotes defensivos" | "Asistencias" | "Triples" | "Triples intentados" | "Tiros de 2 puntos" | "Tiros de 2 puntos intentados" | "Tiros libres" | "Tiros libres intentados" | "Tiros de campo" | "Tiros de campo intentados" | "Faltas" | "P+R+A" | "P+R" | "P+A" | "R+A" | "Robos" | "Tapones" | "Robos + Tapones" | "Pérdidas" | "Doble-Doble" | "Triple-Doble" | "Total de Puntos" | "Ganador" | "Hándicap" | "Doble oportunidad" | "Empate no acción" | "Ambos anotan" | "Córners" | "Tarjetas" | "Tarjeta" | "Faltas ganadas" | "Faltas cometidas" | "Fuera de juego" | "Entradas" | "Intercepciones" | "Remates totales" | "Remates al arco" | "Atajadas" | "Goles" | "Gol o Asistencia" | "Run Line" | "Total de carreras" | "Ponches" | "Hits" | "Home Run" | "RBI" | "Carreras",
