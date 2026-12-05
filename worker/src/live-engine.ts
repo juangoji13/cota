@@ -80,6 +80,12 @@ export const FootballSummarySchema = z.object({
       teams: z
         .array(
           z.object({
+            team: z
+              .object({
+                displayName: z.string().optional(),
+                shortDisplayName: z.string().optional(),
+              })
+              .optional(),
             statistics: z
               .array(
                 z.object({
@@ -332,17 +338,37 @@ export function extractNbaStat(
       const idx = labels.indexOf(label);
       if (idx === -1) return 0;
       const val = athlete.stats[idx] ?? '0';
-      if (label === '3PT') return Number(val.split('-')[0] ?? 0);
+      if (label === '3PT' || label === 'FG' || label === 'FT') {
+        return Number(val.split('-')[0] ?? 0) || 0;
+      }
       return Number(val) || 0;
+    };
+
+    const getAttempted = (label: string) => {
+      const idx = labels.indexOf(label);
+      if (idx === -1) return 0;
+      const val = athlete.stats[idx] ?? '0';
+      const parts = val.split('-');
+      return Number(parts[1] ?? 0) || 0;
     };
 
     const pts = getNum('PTS');
     const reb = getNum('REB');
+    const oreb = getNum('OREB');
+    const dreb = getNum('DREB');
     const ast = getNum('AST');
+    const fgm = getNum('FG');
+    const fga = getAttempted('FG');
     const threes = getNum('3PT');
+    const threesAtt = getAttempted('3PT');
+    const ftm = getNum('FT');
+    const fta = getAttempted('FT');
+    const twoPm = Math.max(0, fgm - threes);
+    const twoPa = Math.max(0, fga - threesAtt);
     const stl = getNum('STL');
     const blk = getNum('BLK');
     const tov = getNum('TO');
+    const pf = getNum('PF');
 
     if (normalizedMarket.includes('triple-doble') || normalizedMarket.includes('triple doble')) {
       const cats = [pts, reb, ast, stl, blk].filter((v) => v >= 10).length;
@@ -364,9 +390,37 @@ export function extractNbaStat(
     if (normalizedMarket.includes('pérdida') || normalizedMarket.includes('perdida')) {
       return { currentValue: tov, isStarted, isFinal, found: true };
     }
+    if (normalizedMarket.includes('tiros libres') && normalizedMarket.includes('intent')) {
+      return { currentValue: fta, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('tiros libres') || normalizedMarket.includes('tiro libre')) {
+      return { currentValue: ftm, isStarted, isFinal, found: true };
+    }
+    if ((normalizedMarket.includes('2 puntos') || normalizedMarket.includes('dobles')) && normalizedMarket.includes('intent')) {
+      return { currentValue: twoPa, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('2 puntos') || normalizedMarket.includes('dobles')) {
+      return { currentValue: twoPm, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('tiros de campo') && normalizedMarket.includes('intent')) {
+      return { currentValue: fga, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('tiros de campo')) {
+      return { currentValue: fgm, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('triple') && normalizedMarket.includes('intent')) {
+      return { currentValue: threesAtt, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('triple')) return { currentValue: threes, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('rebote') && normalizedMarket.includes('ofens')) {
+      return { currentValue: oreb, isStarted, isFinal, found: true };
+    }
+    if (normalizedMarket.includes('rebote') && normalizedMarket.includes('defens')) {
+      return { currentValue: dreb, isStarted, isFinal, found: true };
+    }
     if (normalizedMarket.includes('rebote')) return { currentValue: reb, isStarted, isFinal, found: true };
     if (normalizedMarket.includes('asist')) return { currentValue: ast, isStarted, isFinal, found: true };
-    if (normalizedMarket.includes('triple')) return { currentValue: threes, isStarted, isFinal, found: true };
+    if (normalizedMarket.includes('falta')) return { currentValue: pf, isStarted, isFinal, found: true };
     return { currentValue: pts, isStarted, isFinal, found: true };
   }
 
@@ -432,10 +486,30 @@ export function extractBaseballStat(
   return { currentValue: 0, isStarted, isFinal, found: false };
 }
 
-function sumFootballTeamStat(summary: FootballSummary, statNames: string[]): number {
+function sumFootballTeamStat(
+  summary: FootballSummary,
+  statNames: string[],
+  teamFilter?: string | null
+): number {
   const teams = summary.boxscore?.teams ?? [];
+  const normFilter = teamFilter ? normalizePlayerName(teamFilter) : '';
   let total = 0;
-  for (const team of teams) {
+  for (let i = 0; i < teams.length; i++) {
+    const team = teams[i];
+    if (normFilter) {
+      const teamLabel = normalizePlayerName(
+        team.team?.displayName ||
+          team.team?.shortDisplayName ||
+          summary.header.competitions[0]?.competitors[i]?.team.displayName ||
+          ''
+      );
+      if (
+        !teamLabel ||
+        (!teamLabel.includes(normFilter) && !normFilter.includes(teamLabel))
+      ) {
+        continue;
+      }
+    }
     for (const st of team.statistics) {
       if (statNames.includes(st.name)) {
         const num = Number(st.displayValue);
@@ -464,14 +538,22 @@ export function extractFootballStat(
 
   if (market.includes('doble oportunidad')) {
     const choice = (playerName ?? '').toUpperCase();
-    const ok =
-      choice === '1X'
-        ? homeGoals >= awayGoals
-        : choice === 'X2'
-          ? awayGoals >= homeGoals
-          : choice === '12'
-            ? homeGoals !== awayGoals
-            : homeGoals >= awayGoals;
+    let ok = false;
+    if (choice === '1X') ok = homeGoals >= awayGoals;
+    else if (choice === 'X2') ok = awayGoals >= homeGoals;
+    else if (choice === '12') ok = homeGoals !== awayGoals;
+    else if (playerName) {
+      const normChoice = normalizePlayerName(playerName);
+      const homeName = normalizePlayerName(home?.team.displayName ?? '');
+      const awayName = normalizePlayerName(away?.team.displayName ?? '');
+      const matchesHome = homeName && normChoice.includes(homeName);
+      const matchesAway = awayName && normChoice.includes(awayName);
+      if (matchesHome && !matchesAway) ok = homeGoals >= awayGoals;
+      else if (matchesAway && !matchesHome) ok = awayGoals >= homeGoals;
+      else ok = homeGoals !== awayGoals;
+    } else {
+      ok = homeGoals >= awayGoals;
+    }
     return { currentValue: ok ? 1 : 0, isStarted, isFinal };
   }
 
@@ -500,6 +582,25 @@ export function extractFootballStat(
 
         if (market.includes('atajada') || market.includes('parada') || market.includes('save')) {
           return { currentValue: getVal('saves'), isStarted, isFinal };
+        }
+        if (market.includes('falta') && (market.includes('ganad') || market.includes('recib') || market.includes('sufr'))) {
+          return {
+            currentValue: getVal('foulsSuffered') || getVal('foulsDrawn'),
+            isStarted,
+            isFinal,
+          };
+        }
+        if (market.includes('falta')) {
+          return { currentValue: getVal('foulsCommitted'), isStarted, isFinal };
+        }
+        if (market.includes('fuera de juego') || market.includes('offside')) {
+          return { currentValue: getVal('offsides'), isStarted, isFinal };
+        }
+        if (market.includes('entrada') || market.includes('tackle')) {
+          return { currentValue: getVal('totalTackles') || getVal('tackles'), isStarted, isFinal };
+        }
+        if (market.includes('intercep')) {
+          return { currentValue: getVal('interceptions'), isStarted, isFinal };
         }
         if (market.includes('gol o asistencia')) {
           return {
@@ -534,21 +635,28 @@ export function extractFootballStat(
   if (market.includes('ambos') || market.includes('btts')) {
     return { currentValue: homeGoals > 0 && awayGoals > 0 ? 1 : 0, isStarted, isFinal };
   }
-  if (market.includes('córner') || market.includes('corner')) {
-    return { currentValue: sumFootballTeamStat(summary, ['wonCorners']), isStarted, isFinal };
+  if (market.includes('córner') || market.includes('corner') || market.includes('esquina')) {
+    return { currentValue: sumFootballTeamStat(summary, ['wonCorners'], playerName), isStarted, isFinal };
   }
   if (market.includes('tarjeta')) {
     return {
-      currentValue: sumFootballTeamStat(summary, ['yellowCards', 'redCards']),
+      currentValue: sumFootballTeamStat(summary, ['yellowCards', 'redCards'], playerName),
+      isStarted,
+      isFinal,
+    };
+  }
+  if (market.includes('falta')) {
+    return {
+      currentValue: sumFootballTeamStat(summary, ['foulsCommitted'], playerName),
       isStarted,
       isFinal,
     };
   }
   if (market.includes('arco')) {
-    return { currentValue: sumFootballTeamStat(summary, ['shotsOnTarget']), isStarted, isFinal };
+    return { currentValue: sumFootballTeamStat(summary, ['shotsOnTarget'], playerName), isStarted, isFinal };
   }
   if (market.includes('remate')) {
-    return { currentValue: sumFootballTeamStat(summary, ['totalShots']), isStarted, isFinal };
+    return { currentValue: sumFootballTeamStat(summary, ['totalShots'], playerName), isStarted, isFinal };
   }
   if (market.includes('ganador') || market.includes('1x2')) {
     const winnerCode = homeGoals > awayGoals ? 1 : awayGoals > homeGoals ? 2 : 0;
