@@ -659,6 +659,11 @@ export function extractFootballStat(
     return { currentValue: sumFootballTeamStat(summary, ['totalShots'], playerName), isStarted, isFinal };
   }
   if (market.includes('ganador') || market.includes('1x2')) {
+    const cleanP = (playerName ?? '').trim().toLowerCase();
+    if (cleanP && !['1', '2', '0', 'x', 'empate', 'draw'].includes(cleanP)) {
+      const { margin } = getTeamMargin(competitors, playerName);
+      return { currentValue: margin > 0 ? 1 : 0, isStarted, isFinal };
+    }
     const winnerCode = homeGoals > awayGoals ? 1 : awayGoals > homeGoals ? 2 : 0;
     return { currentValue: winnerCode, isStarted, isFinal };
   }
@@ -676,9 +681,26 @@ export function evaluateLegStatus(
   }
 
   const m = leg.market_type.toLowerCase();
-  if (m.includes('hándicap') || m.includes('handicap') || m.includes('run line')) {
+  const isFullTimeResultMarket =
+    m.includes('hándicap') ||
+    m.includes('handicap') ||
+    m.includes('run line') ||
+    m.includes('doble oportunidad') ||
+    m.includes('empate no acción') ||
+    m.includes('dnb') ||
+    m.includes('ganador') ||
+    m.includes('moneyline') ||
+    m.includes('1x2');
+
+  if (isFullTimeResultMarket) {
     if (!isFinal) return 'live';
-    return currentValue + leg.target_value > 0 ? 'won' : 'lost';
+    if (m.includes('hándicap') || m.includes('handicap') || m.includes('run line')) {
+      return currentValue + leg.target_value > 0 ? 'won' : 'lost';
+    }
+    if (m.includes('doble oportunidad') || m.includes('empate no acción') || m.includes('dnb')) {
+      return currentValue >= 1 ? 'won' : 'lost';
+    }
+    return currentValue === leg.target_value ? 'won' : 'lost';
   }
 
   if (leg.operator === '>=' && currentValue >= leg.target_value) {
