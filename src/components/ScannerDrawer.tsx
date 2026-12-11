@@ -179,6 +179,14 @@ export function ScannerDrawer({
 
   function handleConfirmSave() {
     if (!draft) return;
+    if (draft.stake <= 0) {
+      toast.error('Ingresa un monto jugado válido');
+      return;
+    }
+    if (draft.legs.length === 0) {
+      toast.error('El ticket debe tener al menos una selección');
+      return;
+    }
     const bookmaker = bookmakers.find((b) => b.name === draft.bookmaker) ?? bookmakers[0];
     if (!bookmaker) {
       toast.error('No se encontraron casas de apuestas activas. Recarga la app.');
