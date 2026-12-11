@@ -266,6 +266,7 @@ export function App() {
       })
       .catch((err) => {
         toast.error(err instanceof Error ? err.message : 'Error guardando ticket en Supabase');
+        refreshFromBackend();
       });
   }
 

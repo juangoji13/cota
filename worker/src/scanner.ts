@@ -87,13 +87,34 @@ export async function scanTicketImages(
     })),
   ];
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
-    contents: [{ role: 'user', parts }],
-    config: {
-      responseMimeType: 'application/json',
-    },
-  });
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+  let lastErr: unknown;
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    try {
+      response = await ai.models.generateContent({
+        model: modelsToTry[i],
+        contents: [{ role: 'user', parts }],
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = /503|429|UNAVAILABLE|high demand|overloaded|RESOURCE_EXHAUSTED/i.test(msg);
+      if (!isTransient || i === modelsToTry.length - 1) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    }
+  }
+
+  if (!response) {
+    throw lastErr instanceof Error ? lastErr : new Error('El escáner IA no respondió');
+  }
 
   const text = stripMarkdownJsonFences(response.text ?? '');
   let rawJson: unknown;
