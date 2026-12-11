@@ -157,6 +157,10 @@ export const FOOTBALL_LEAGUE_SLUGS: Record<string, string> = {
   Eredivisie: 'ned.1',
   'FA Cup': 'eng.fa',
   'Copa del Rey': 'esp.copa_del_rey',
+  'Coppa Italia': 'ita.coppa_italia',
+  'Serie B': 'ita.2',
+  Championship: 'eng.2',
+  Segunda: 'esp.2',
 };
 
 export function resolveFootballLeagueSlug(league: string): string {
@@ -824,7 +828,17 @@ export async function runLiveCycle(
           leg.sport === 'nba'
             ? extractNbaStat(parsed, leg.player_name, leg.market_type)
             : extractBaseballStat(parsed, leg.player_name, leg.market_type);
-        if (!found && leg.player_name && isStarted) continue;
+        if (!found && leg.player_name && isStarted) {
+          updates.push({
+            legId: leg.id,
+            matchExternalId: !leg.match_external_id ? matchId : undefined,
+            currentValue: leg.current_value,
+            newStatus: isFinal ? evaluateLegStatus(leg, leg.current_value, true, true) : 'live',
+            matchClock,
+            matchScore,
+          });
+          continue;
+        }
         const newStatus = evaluateLegStatus(leg, currentValue, isFinal, isStarted);
         updates.push({
           legId: leg.id,

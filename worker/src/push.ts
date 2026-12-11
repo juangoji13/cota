@@ -147,7 +147,8 @@ export async function sendWebPush(
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       },
-      JSON.stringify(payload)
+      JSON.stringify(payload),
+      { TTL: 3600, urgency: 'high' }
     );
     return { sent: true };
   } catch (err: unknown) {
@@ -158,6 +159,16 @@ export async function sendWebPush(
     if (statusCode === 404 || statusCode === 410) {
       return { sent: false, gone: true };
     }
-    throw err;
+    if (process.env.NODE_ENV !== 'test') {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          event: 'web_push_failed',
+          statusCode,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+    return { sent: false, gone: false };
   }
 }
