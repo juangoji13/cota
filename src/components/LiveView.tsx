@@ -136,8 +136,26 @@ export function LiveView({
     const isVoid = leg.status === 'void';
     const shouldFlip = justWonLegIds.has(leg.id) && isWon && !prefersReduced;
     const isSelected = selectedLegId === leg.id;
-    const legPct =
-      leg.operator !== '=' && leg.target_value > 0
+    const mLower = leg.market_type.toLowerCase();
+    const isHandicap =
+      mLower.includes('hándicap') || mLower.includes('handicap') || mLower.includes('run line');
+    const handicapDiff = isHandicap ? leg.current_value + leg.target_value : 0;
+    const handicapActive = isHandicap && (isLive || isWon || isLost);
+    const handicapValueColor = !handicapActive
+      ? 'text-[var(--cota-muted)]'
+      : handicapDiff > 0
+        ? 'text-[#10B981] font-semibold'
+        : handicapDiff < 0
+          ? 'text-[#EF4444] font-semibold'
+          : 'text-[var(--cota-muted)]';
+
+    const legPct = isHandicap
+      ? !handicapActive
+        ? 0
+        : handicapDiff === 0
+          ? 50
+          : 100
+      : leg.operator !== '=' && leg.target_value > 0
         ? Math.min(100, Math.round((leg.current_value / leg.target_value) * 100))
         : isWon
           ? 100
@@ -194,13 +212,24 @@ export function LiveView({
                 <div className="flex-1 h-1 bg-[var(--cota-surface)] rounded-full overflow-hidden max-w-[140px]">
                   <div
                     className={`h-full transition-all duration-300 ${
-                      isWon ? 'bg-[#10B981]' : isLost ? 'bg-[#EF4444]' : 'bg-[var(--cota-ink)]'
+                      isHandicap && handicapActive
+                        ? handicapDiff > 0
+                          ? 'bg-[#10B981]'
+                          : handicapDiff < 0
+                            ? 'bg-[#EF4444]'
+                            : 'bg-[var(--cota-muted)]'
+                        : isWon
+                          ? 'bg-[#10B981]'
+                          : isLost
+                            ? 'bg-[#EF4444]'
+                            : 'bg-[var(--cota-ink)]'
                     }`}
                     style={{ width: `${legPct}%` }}
                   />
                 </div>
                 <span className="text-[11px] text-[var(--cota-muted)] tabular-nums shrink-0">
-                  {leg.current_value} / {leg.target_value}
+                  <span className={isHandicap ? handicapValueColor : ''}>{leg.current_value}</span> /{' '}
+                  {leg.target_value}
                   {leg.match_score ? ` · ${leg.match_score}` : ''}
                 </span>
               </div>
