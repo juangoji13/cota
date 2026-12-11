@@ -276,27 +276,18 @@ export async function resolveMatchExternalId(
 ): Promise<string | null> {
   if (!matchName || !matchName.trim()) return null;
 
-  const url =
-    sport === 'nba'
-      ? 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
-      : sport === 'baseball'
-        ? 'https://site.web.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
-        : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${resolveFootballLeagueSlug(league)}/scoreboard`;
+  const primarySlug = resolveFootballLeagueSlug(league);
+  const slugsToTry =
+    sport === 'football'
+      ? primarySlug === 'ita.1'
+        ? ['ita.1', 'ita.2', 'ita.coppa_italia']
+        : primarySlug === 'eng.1'
+          ? ['eng.1', 'eng.2', 'eng.fa']
+          : primarySlug === 'esp.1'
+            ? ['esp.1', 'esp.2', 'esp.copa_del_rey']
+            : [primarySlug]
+      : [primarySlug];
 
-  const raw = await fetchWithCache(
-    `scoreboard:${sport}:${league}`,
-    async () => {
-      const res = await fetchFn(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!res.ok) throw new Error(`ESPN scoreboard ${res.status}`);
-      return res.json();
-    },
-    60_000
-  );
-
-  const scoreboard = EspnScoreboardSchema.parse(raw);
   const teams = matchName
     .split(/\s+(?:vs\.?|at|@|-)\s+/i)
     .map((t) => normalizePlayerName(t))
@@ -304,14 +295,44 @@ export async function resolveMatchExternalId(
 
   if (teams.length < 2) return null;
 
-  for (const ev of scoreboard.events) {
-    const evNorm = normalizePlayerName(ev.name);
-    const matchesAll = teams.every((team) => {
-      const words = team.split(' ').filter((w) => w.length > 2);
-      const lastWord = words[words.length - 1] ?? team;
-      return evNorm.includes(lastWord);
-    });
-    if (matchesAll) return ev.id;
+  for (const slug of slugsToTry) {
+    const url =
+      sport === 'nba'
+        ? 'https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard'
+        : sport === 'baseball'
+          ? 'https://site.web.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard'
+          : `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard`;
+
+    let raw: unknown;
+    try {
+      raw = await fetchWithCache(
+        `scoreboard:${sport}:${slug}`,
+        async () => {
+          const res = await fetchFn(url, {
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!res.ok) throw new Error(`ESPN scoreboard ${res.status}`);
+          return res.json();
+        },
+        60_000
+      );
+    } catch (err) {
+      if (slug === slugsToTry[slugsToTry.length - 1]) throw err;
+      continue;
+    }
+
+    const scoreboard = EspnScoreboardSchema.parse(raw);
+
+    for (const ev of scoreboard.events) {
+      const evNorm = normalizePlayerName(ev.name);
+      const matchesAll = teams.every((team) => {
+        const words = team.split(' ').filter((w) => w.length > 2);
+        const lastWord = words[words.length - 1] ?? team;
+        return evNorm.includes(lastWord);
+      });
+      if (matchesAll) return ev.id;
+    }
   }
 
   return null;

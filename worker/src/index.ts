@@ -134,8 +134,9 @@ app.post('/api/scan', rateLimit(20, 60_000), requireAuth, async (req, res) => {
     );
     res.json(ticket);
   } catch (err) {
-    const statusCode = err instanceof ScannerConfigError ? err.statusCode : 400;
     const message = err instanceof Error ? err.message : 'Error procesando capturas';
+    const isOverloaded = /503|429|UNAVAILABLE|high demand|RESOURCE_EXHAUSTED/i.test(message);
+    const statusCode = err instanceof ScannerConfigError ? err.statusCode : isOverloaded ? 503 : 400;
     console.error(
       JSON.stringify({
         level: 'error',
@@ -144,7 +145,11 @@ app.post('/api/scan', rateLimit(20, 60_000), requireAuth, async (req, res) => {
         error: message,
       })
     );
-    res.status(statusCode).json({ error: message });
+    res.status(statusCode).json({
+      error: isOverloaded
+        ? 'El escáner IA está temporalmente saturado. Intenta de nuevo en unos segundos.'
+        : message,
+    });
   }
 });
 
