@@ -271,22 +271,28 @@ function markMatchPhaseSent(key: string): boolean {
   return true;
 }
 
+let isCycleRunning = false;
+
 async function executeWorkerCycle() {
-  lastCycleAt = new Date().toISOString();
-  if (!supabaseAdmin) {
-    await runLiveCycle([]);
-    return;
-  }
+  if (isCycleRunning) return;
+  isCycleRunning = true;
+  try {
+    lastCycleAt = new Date().toISOString();
+    if (!supabaseAdmin) {
+      await runLiveCycle([]);
+      return;
+    }
 
-  const { data: activeLegs, error } = await supabaseAdmin
-    .from('bet_legs')
-    .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status, match_clock')
-    .in('status', ['pending', 'live']);
+    const { data: activeLegs, error } = await supabaseAdmin
+      .from('bet_legs')
+      .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status, match_clock, bets!inner(status)')
+      .in('status', ['pending', 'live'])
+      .in('bets.status', ['pending', 'live']);
 
-  if (error || !activeLegs || activeLegs.length === 0) {
-    await runLiveCycle([]);
-    return;
-  }
+    if (error || !activeLegs || activeLegs.length === 0) {
+      await runLiveCycle([]);
+      return;
+    }
 
   type LegWithClock = LiveLegInput & { match_clock?: string | null };
   const updates = await runLiveCycle(activeLegs as LegWithClock[]);
@@ -493,6 +499,9 @@ async function executeWorkerCycle() {
         }
       }
     }
+  }
+  } finally {
+    isCycleRunning = false;
   }
 }
 
