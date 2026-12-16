@@ -81,7 +81,9 @@ export async function fetchRemoteAppState(): Promise<AppDataState | null> {
 
   let bookmakers = (bkRes.data ?? []) as Bookmaker[];
   if (bookmakers.length === 0) {
-    await supabase.from('profiles').upsert({ id: userRes.user.id, display_name: 'Jugador' });
+    await supabase
+      .from('profiles')
+      .upsert({ id: userRes.user.id, display_name: 'Jugador' }, { onConflict: 'id', ignoreDuplicates: true });
     await supabase.from('bookmakers').insert([
       { user_id: userRes.user.id, name: 'BetPlay', sort_order: 1 },
       { user_id: userRes.user.id, name: 'RushBet', sort_order: 2 },
@@ -194,6 +196,34 @@ export async function settleBetLostRemote(betId: string): Promise<void> {
 export async function voidBetRemote(betId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   const { error } = await supabase.rpc('void_bet_refund', { p_bet_id: betId });
+  if (error) throw new Error(error.message);
+}
+
+export async function executePredictionDraftRemote(params: {
+  betId: string;
+  bookmakerId: string;
+  stake: number;
+  totalOdds: number;
+  isFreebet?: boolean;
+}): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase.rpc('execute_prediction_draft', {
+    p_bet_id: params.betId,
+    p_bookmaker_id: params.bookmakerId,
+    p_stake: params.stake,
+    p_total_odds: params.totalOdds,
+    p_is_freebet: params.isFreebet ?? false,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function discardPredictionDraftRemote(betId: string): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const { error } = await supabase
+    .from('bets')
+    .update({ status: 'cancelled', prediction_status: 'discarded' })
+    .eq('id', betId)
+    .eq('execution_status', 'draft');
   if (error) throw new Error(error.message);
 }
 

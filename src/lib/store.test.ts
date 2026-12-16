@@ -214,4 +214,47 @@ describe('store analytics & wallet summary', () => {
     expect(filterBetsByPeriod([mondayBet, oldBet], 'all', now)).toHaveLength(2);
     expect(computeWeeklyNet([mondayBet, oldBet], now)).toBe(-25000);
   });
+
+  it('excludes draft and non-executed predictions from wallet and performance metrics', () => {
+    const now = new Date().toISOString();
+    const draftPrediction: Bet = {
+      id: 'draft-1',
+      bookmaker_id: null,
+      status: 'draft',
+      source: 'nba_analytics',
+      execution_status: 'draft',
+      prediction_status: 'active',
+      is_freebet: false,
+      stake: 50000,
+      total_odds: 3.5,
+      potential_payout: 175000,
+      actual_payout: 175000,
+      share_token: 'd1',
+      is_shared: false,
+      placed_at: now,
+      legs: [
+        {
+          id: 'dl-1',
+          bet_id: 'draft-1',
+          sport: 'nba',
+          league: 'NBA',
+          match_name: 'LAL vs BOS',
+          market_type: 'Puntos',
+          operator: '>=',
+          target_value: 25,
+          current_value: 30,
+          leg_odds: 3.5,
+          status: 'won',
+        },
+      ],
+    };
+
+    const wallet = computeWalletSummary(BOOKMAKERS, [], [draftPrediction]);
+    const perf = computePerformanceMetrics(BOOKMAKERS, [], [draftPrediction]);
+    expect(wallet.net_in_play).toBe(0);
+    expect(perf.won_count).toBe(0);
+    expect(perf.yield_pct).toBe(0);
+    expect(perf.in_play_stake).toBe(0);
+    expect(computeWeeklyNet([draftPrediction])).toBe(0);
+  });
 });

@@ -44,6 +44,10 @@ export function filterBetsByPeriod(
   });
 }
 
+export function isExecutedBet(b: Bet): boolean {
+  return (b.execution_status ?? 'executed') === 'executed' && b.status !== 'draft' && b.status !== 'cancelled';
+}
+
 export function computeWeeklyNet(bets: Bet[], now = new Date()): number {
   const startOfWeek = new Date(now);
   const day = startOfWeek.getDay(); // 0 = Sunday, 1 = Monday
@@ -54,6 +58,7 @@ export function computeWeeklyNet(bets: Bet[], now = new Date()): number {
 
   return bets
     .filter((b) => {
+      if (!isExecutedBet(b)) return false;
       if (!['won', 'lost', 'cashout', 'void'].includes(b.status)) return false;
       const t = Date.parse(b.placed_at);
       return !Number.isNaN(t) && t >= cutoff;
@@ -82,7 +87,7 @@ export function computeWalletSummary(
     .filter((t) => t.type === 'withdrawal' && isCurrentYear(t.created_at))
     .reduce((sum, t) => sum + Math.abs(t.amount), 0);
 
-  const settled = bets.filter((b) => ['won', 'lost', 'cashout', 'void'].includes(b.status));
+  const settled = bets.filter((b) => isExecutedBet(b) && ['won', 'lost', 'cashout', 'void'].includes(b.status));
   const actualPayout = settled.reduce((sum, b) => sum + b.actual_payout, 0);
   const realStake = settled
     .filter((b) => !b.is_freebet)
@@ -103,16 +108,17 @@ export function computePerformanceMetrics(
   transactions: WalletTransaction[],
   bets: Bet[]
 ): PerformanceMetrics {
-  const wallet = computeWalletSummary(bookmakers, transactions, bets);
-  const settled = bets.filter((b) => ['won', 'lost', 'cashout', 'void'].includes(b.status));
-  const activeBets = bets.filter((b) => b.status === 'pending' || b.status === 'live');
+  const executedBets = bets.filter(isExecutedBet);
+  const wallet = computeWalletSummary(bookmakers, transactions, executedBets);
+  const settled = executedBets.filter((b) => ['won', 'lost', 'cashout', 'void'].includes(b.status));
+  const activeBets = executedBets.filter((b) => b.status === 'pending' || b.status === 'live');
   const settledReal = settled.filter((b) => !b.is_freebet);
   const realStaked = settledReal.reduce((s, b) => s + b.stake, 0);
   const wonBets = settled.filter((b) => b.status === 'won');
   const lostBets = settled.filter((b) => b.status === 'lost');
   const cashoutBets = settled.filter((b) => b.status === 'cashout');
 
-  const allLegs = bets.flatMap((b) => b.legs);
+  const allLegs = executedBets.flatMap((b) => b.legs);
   const resolvedLegs = allLegs.filter((l) => l.status === 'won' || l.status === 'lost');
   const wonLegs = resolvedLegs.filter((l) => l.status === 'won');
 
@@ -275,7 +281,7 @@ export function computePerformanceMetrics(
 export function computeMonthlyEvolution(bets: Bet[]): MonthlyEvolutionPoint[] {
   const map = new Map<string, { net_balance: number; total_bets: number }>();
   for (const b of bets) {
-    if (!['won', 'lost', 'cashout', 'void'].includes(b.status)) continue;
+    if (!isExecutedBet(b) || !['won', 'lost', 'cashout', 'void'].includes(b.status)) continue;
     const month = b.placed_at.slice(0, 7);
     const entry = map.get(month) ?? { net_balance: 0, total_bets: 0 };
     entry.net_balance += b.actual_payout - (b.is_freebet ? 0 : b.stake);

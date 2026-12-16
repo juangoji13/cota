@@ -828,6 +828,9 @@ export async function runLiveCycle(
   for (const leg of activeLegs) {
     try {
       let matchId = leg.match_external_id ?? null;
+      if (matchId && !/^[a-zA-Z0-9_-]+$/.test(matchId)) {
+        matchId = null;
+      }
       if (!matchId && leg.match_name) {
         matchId = await resolveMatchExternalId(leg.sport, leg.league, leg.match_name, fetchFn);
       }

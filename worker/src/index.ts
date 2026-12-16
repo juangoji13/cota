@@ -42,8 +42,19 @@ const app = express();
 const startedAt = Date.now();
 let lastCycleAt: string | null = null;
 
-const allowedOrigin = process.env.ALLOWED_ORIGIN;
-app.use(cors(allowedOrigin ? { origin: allowedOrigin } : undefined));
+const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+app.use(
+  cors(
+    allowedOrigins.length > 0
+      ? { origin: allowedOrigins }
+      : process.env.NODE_ENV === 'production'
+        ? { origin: false }
+        : { origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }
+  )
+);
 app.use(express.json({ limit: '8mb' }));
 
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -54,14 +65,35 @@ const supabaseAdmin =
     : null;
 
 const PushSubscribeSchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.string().uuid().optional(),
   subscription: z.object({
-    endpoint: z.string().url(),
+    endpoint: z
+      .string()
+      .url()
+      .refine((url) => url.startsWith('https://'), 'Endpoint push debe usar HTTPS'),
     keys: z.object({
       p256dh: z.string().min(1),
       auth: z.string().min(1),
     }),
   }),
+});
+
+const LiveSyncLegSchema = z.object({
+  id: z.string().min(1),
+  sport: z.enum(['nba', 'football', 'baseball']),
+  league: z.string().default(''),
+  match_external_id: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]+$/)
+    .nullable()
+    .optional(),
+  match_name: z.string().min(1),
+  player_name: z.string().nullable().optional(),
+  market_type: z.string().min(1),
+  operator: z.enum(['>=', '<=', '=']),
+  target_value: z.number(),
+  current_value: z.number(),
+  status: z.enum(['pending', 'live', 'won', 'lost', 'void']),
 });
 
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -91,7 +123,7 @@ async function requireAuth(
   next: express.NextFunction
 ) {
   if (!supabaseAdmin) {
-    next();
+    res.status(503).json({ error: 'Servicio de autenticación no configurado en el worker' });
     return;
   }
   const header = req.headers.authorization || '';
@@ -153,9 +185,9 @@ app.post('/api/scan', rateLimit(20, 60_000), requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/live/sync', rateLimit(30, 60_000), async (req, res) => {
+app.post('/api/live/sync', rateLimit(30, 60_000), requireAuth, async (req, res) => {
   try {
-    const legs = z.array(z.any()).parse(req.body?.legs ?? []) as LiveLegInput[];
+    const legs = z.array(LiveSyncLegSchema).max(50).parse(req.body?.legs ?? []) as LiveLegInput[];
     const updates = await runLiveCycle(legs);
     res.json({ updates });
   } catch (err) {
@@ -190,10 +222,26 @@ app.post('/api/push/subscribe', rateLimit(20, 60_000), requireAuth, async (req, 
       res.status(503).json({ error: 'Supabase no configurado en worker' });
       return;
     }
+    const userId = (req as express.Request & { userId?: string }).userId;
+    if (!userId) {
+      res.status(401).json({ error: 'Usuario no identificado' });
+      return;
+    }
+
+    const { data: existing } = await supabaseAdmin
+      .from('push_subscriptions')
+      .select('user_id')
+      .eq('endpoint', parsed.subscription.endpoint)
+      .maybeSingle();
+
+    if (existing && existing.user_id !== userId) {
+      res.status(403).json({ error: 'Endpoint push registrado por otro usuario' });
+      return;
+    }
 
     const { error } = await supabaseAdmin.from('push_subscriptions').upsert(
       {
-        user_id: parsed.userId,
+        user_id: userId,
         endpoint: parsed.subscription.endpoint,
         p256dh: parsed.subscription.keys.p256dh,
         auth: parsed.subscription.keys.auth,
@@ -290,9 +338,10 @@ async function executeWorkerCycle() {
 
     const { data: activeLegs, error } = await supabaseAdmin
       .from('bet_legs')
-      .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status, match_clock, bets!inner(status)')
+      .select('id, bet_id, sport, league, match_external_id, match_name, player_name, market_type, operator, target_value, current_value, status, match_clock, bets!inner(status, execution_status)')
       .in('status', ['pending', 'live'])
-      .in('bets.status', ['pending', 'live']);
+      .in('bets.status', ['pending', 'live'])
+      .eq('bets.execution_status', 'executed');
 
     if (error || !activeLegs || activeLegs.length === 0) {
       await runLiveCycle([]);
@@ -397,10 +446,10 @@ async function executeWorkerCycle() {
   for (const betId of affectedBetIds) {
     const { data: betRow } = await supabaseAdmin
       .from('bets')
-      .select('id, user_id, bookmaker_id, status, is_freebet, stake, total_odds, potential_payout')
+      .select('id, user_id, bookmaker_id, status, execution_status, is_freebet, stake, total_odds, potential_payout')
       .eq('id', betId)
       .single();
-    if (!betRow || !['pending', 'live'].includes(betRow.status)) continue;
+    if (!betRow || betRow.execution_status !== 'executed' || !['pending', 'live'].includes(betRow.status)) continue;
 
     const [{ data: allLegs }, { data: betGroups }] = await Promise.all([
       supabaseAdmin.from('bet_legs').select('status, leg_odds, group_id').eq('bet_id', betId),

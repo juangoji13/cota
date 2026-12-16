@@ -321,7 +321,7 @@ export function SettingsBackFace({
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ userId, subscription: sub.toJSON() }),
+            body: JSON.stringify({ subscription: sub.toJSON() }),
           },
           8000,
           'El servidor tardó demasiado guardando la suscripción'
