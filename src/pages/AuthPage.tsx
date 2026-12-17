@@ -105,8 +105,13 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
         if (data.user) {
+          if (!data.session) {
+            toast.success('Cuenta creada. Confirma tu correo e inicia sesión para activar el código.');
+            setMode('login');
+            return;
+          }
           const { data: redeemed, error: rpcErr } = await supabase.rpc('redeem_invite_code', {
-            p_code: inviteCode.trim(),
+            p_code: inviteCode.trim().toUpperCase(),
             p_display_name: displayName.trim() || 'Jugador',
           });
           if (rpcErr || !redeemed) {
