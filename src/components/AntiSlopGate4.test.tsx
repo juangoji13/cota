@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+
+vi.mock('../lib/supabase', () => ({
+  isSupabaseConfigured: false,
+  supabase: null,
+}));
 
 describe('Quality Gate 4: Anti-Slop & Editorial UI Audit', () => {
   it('renders all 4 views with 0 currency text, 0 technical jargon (ROI/Yield), 0 emojis, and 0 filter pills', async () => {
