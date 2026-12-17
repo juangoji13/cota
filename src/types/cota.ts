@@ -2,7 +2,18 @@ export type BookmakerName = 'BetPlay' | 'RushBet' | 'Betano' | string;
 
 export type PeriodFilter = '7d' | '30d' | 'year' | 'all';
 
-export type BetStatus = 'pending' | 'live' | 'won' | 'lost' | 'cashout' | 'void';
+export type BetStatus =
+  | 'draft'
+  | 'pending'
+  | 'live'
+  | 'won'
+  | 'lost'
+  | 'cashout'
+  | 'void'
+  | 'cancelled';
+export type BetSource = 'manual' | 'scanner' | 'nba_analytics';
+export type ExecutionStatus = 'draft' | 'executed' | 'voided';
+export type PredictionStatus = 'active' | 'converted' | 'discarded' | 'expired';
 export type LegStatus = 'pending' | 'live' | 'won' | 'lost' | 'void';
 export type SportType = 'nba' | 'football' | 'baseball';
 export type MarketOperator = '>=' | '<=' | '=';
@@ -34,6 +45,11 @@ export interface BetLeg {
   match_clock?: string | null;
   match_score?: string | null;
   notified_at?: string | null;
+  selection_label?: string | null;
+  player_id?: string | null;
+  team_id?: string | null;
+  odds_source?: string | null;
+  odds_timestamp?: string | null;
 }
 
 export interface BetGroup {
@@ -48,9 +64,13 @@ export interface BetGroup {
 export interface Bet {
   id: string;
   user_id?: string;
-  bookmaker_id: string;
+  bookmaker_id: string | null;
   bookmaker_name?: string;
   status: BetStatus;
+  source?: BetSource;
+  external_reference?: string | null;
+  execution_status?: ExecutionStatus;
+  prediction_status?: PredictionStatus | null;
   is_freebet: boolean;
   stake: number;
   total_odds: number;

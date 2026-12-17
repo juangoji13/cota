@@ -164,7 +164,8 @@ export function SettingsBackFace({
       return false;
     }
   });
-  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [inviteCodes, setInviteCodes] = useState<string[]>([]);
+  const [creatingInvite, setCreatingInvite] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -194,12 +195,29 @@ export function SettingsBackFace({
       .select('code')
       .is('used_at', null)
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+      .limit(5)
       .then(({ data }) => {
-        if (data?.code) setInviteCode(data.code);
+        if (data) setInviteCodes(data.map((d) => d.code));
       });
   }, []);
+
+  async function handleCreateInviteCode() {
+    if (creatingInvite || !isSupabaseConfigured || !supabase) return;
+    setCreatingInvite(true);
+    try {
+      const { data, error } = await supabase.rpc('create_invite_code');
+      if (error) throw new Error(error.message);
+      if (typeof data === 'string' && data) {
+        setInviteCodes((prev) => [data, ...prev]);
+        navigator.clipboard?.writeText(data).catch(() => {});
+        toast.success(`Código ${data} creado y copiado`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo generar código');
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
 
   async function handleToggleFaceId() {
     if (faceIdEnabled) {
@@ -321,7 +339,7 @@ export function SettingsBackFace({
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ userId, subscription: sub.toJSON() }),
+            body: JSON.stringify({ subscription: sub.toJSON() }),
           },
           8000,
           'El servidor tardó demasiado guardando la suscripción'
@@ -510,28 +528,47 @@ export function SettingsBackFace({
 
           {/* Invite Code Card */}
           <section className="space-y-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)] px-1">
-              Invitación
-            </h2>
-            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] px-4 py-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <KeyRound className="w-4 h-4 text-[var(--cota-muted)]" />
-                <span className="font-mono text-xs text-[var(--cota-ink)]">
-                  {inviteCode ?? 'Sin códigos disponibles'}
-                </span>
-              </div>
-              {inviteCode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(inviteCode).catch(() => {});
-                    toast.success('Código copiado');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--cota-ink)] hover:opacity-80"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copiar</span>
-                </button>
+            <div className="flex items-center justify-between px-1">
+              <h2 className="text-[11px] font-medium uppercase tracking-wider text-[var(--cota-subtle)]">
+                Invitación ({inviteCodes.length}/5)
+              </h2>
+              <button
+                type="button"
+                disabled={creatingInvite || inviteCodes.length >= 5}
+                onClick={handleCreateInviteCode}
+                className="text-[11px] font-medium text-[var(--cota-ink)] underline underline-offset-4 disabled:opacity-40"
+              >
+                {creatingInvite ? 'Generando...' : 'Generar código'}
+              </button>
+            </div>
+            <div className="rounded-2xl bg-[var(--cota-surface)] border border-[var(--cota-border)] divide-y divide-[var(--cota-border)]">
+              {inviteCodes.length === 0 ? (
+                <div className="px-4 py-3.5 flex items-center gap-3">
+                  <KeyRound className="w-4 h-4 text-[var(--cota-muted)]" />
+                  <span className="font-mono text-xs text-[var(--cota-muted)]">
+                    Sin códigos disponibles
+                  </span>
+                </div>
+              ) : (
+                inviteCodes.map((code) => (
+                  <div key={code} className="px-4 py-3 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <KeyRound className="w-4 h-4 text-[var(--cota-muted)]" />
+                      <span className="font-mono text-xs text-[var(--cota-ink)]">{code}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(code).catch(() => {});
+                        toast.success('Código copiado');
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--cota-ink)] hover:opacity-80"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </button>
+                  </div>
+                ))
               )}
             </div>
           </section>

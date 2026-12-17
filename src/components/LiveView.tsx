@@ -22,6 +22,13 @@ interface LiveViewProps {
   onLoseParlay: (betId: string) => void;
   onEditBet: (bet: Bet) => void;
   onShareBet?: (betId: string) => void;
+  onExecuteDraft?: (
+    betId: string,
+    bookmakerName: string,
+    stake: number,
+    totalOdds: number
+  ) => void;
+  onDiscardDraft?: (betId: string) => void;
 }
 
 export function LiveView({
@@ -38,6 +45,8 @@ export function LiveView({
   onLoseParlay,
   onEditBet,
   onShareBet,
+  onExecuteDraft,
+  onDiscardDraft,
 }: LiveViewProps) {
   const prefersReduced = useReducedMotion();
   const [flyingBetId, setFlyingBetId] = useState<string | null>(null);
@@ -45,6 +54,10 @@ export function LiveView({
   const [processingBetId, setProcessingBetId] = useState<string | null>(null);
   const [cashoutPromptId, setCashoutPromptId] = useState<string | null>(null);
   const [cashoutInput, setCashoutInput] = useState('');
+  const [executingDraftId, setExecutingDraftId] = useState<string | null>(null);
+  const [draftBookmaker, setDraftBookmaker] = useState(activeBookmakers[0] ?? 'Betano');
+  const [draftStakeInput, setDraftStakeInput] = useState('20000');
+  const [draftOddsInput, setDraftOddsInput] = useState('1.85');
   const [justWonLegIds, setJustWonLegIds] = useState<Set<string>>(() => new Set());
   const [collapsedBetIds, setCollapsedBetIds] = useState<Set<string>>(() => new Set());
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
@@ -64,6 +77,10 @@ export function LiveView({
     if (!isActive) return false;
     return selectedBookmaker === 'Todas' || b.bookmaker_name === selectedBookmaker;
   });
+
+  const draftBets = bets.filter(
+    (b) => b.status === 'draft' && (b.execution_status ?? 'draft') === 'draft'
+  );
 
   const totalPotential = activeBets.reduce((s, b) => s + b.potential_payout, 0);
 
@@ -563,6 +580,127 @@ export function LiveView({
           </motion.div>
         </AnimatePresence>
       </div>
+
+      {draftBets.length > 0 && (
+        <div className="pt-8 mt-8 border-t border-[var(--cota-border)] space-y-4">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-sm font-medium text-[var(--cota-ink)]">
+              Pronósticos recibidos
+            </h2>
+            <span className="text-xs tabular-nums text-[var(--cota-subtle)]">
+              {draftBets.length}
+            </span>
+          </div>
+
+          <div className="space-y-4">
+            {draftBets.map((draft) => {
+              const isPrompting = executingDraftId === draft.id;
+              return (
+                <article
+                  key={draft.id}
+                  className="rounded-2xl border border-[var(--cota-border)] bg-[var(--cota-surface)] p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between text-xs text-[var(--cota-subtle)]">
+                    <span>{draft.bookmaker_name ?? 'Sin casa'} · Borrador</span>
+                    <span className="tabular-nums font-semibold text-[var(--cota-ink)]">
+                      {formatOdds(draft.total_odds)}
+                    </span>
+                  </div>
+
+                  <ul className="space-y-1.5 text-sm">
+                    {draft.legs.map((leg) => (
+                      <li key={leg.id} className="text-[var(--cota-ink)]">
+                        {leg.selection_label ??
+                          `${leg.player_name ?? leg.match_name} ${leg.operator} ${leg.target_value} ${leg.market_type}`}
+                      </li>
+                    ))}
+                  </ul>
+
+                  {isPrompting ? (
+                    <div className="pt-2 border-t border-[var(--cota-border)] space-y-2.5">
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <select
+                          value={draftBookmaker}
+                          onChange={(e) => setDraftBookmaker(e.target.value)}
+                          className="rounded-lg border border-[var(--cota-border)] bg-[var(--cota-bg)] px-2 py-1.5 text-[var(--cota-ink)]"
+                        >
+                          {(activeBookmakers.length > 0 ? activeBookmakers : ['Betano']).map((bk) => (
+                            <option key={bk} value={bk}>
+                              {bk}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={draftStakeInput}
+                          onChange={(e) => setDraftStakeInput(e.target.value)}
+                          placeholder="Monto"
+                          className="tabular-nums rounded-lg border border-[var(--cota-border)] bg-[var(--cota-bg)] px-2 py-1.5 text-[var(--cota-ink)]"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={draftOddsInput}
+                          onChange={(e) => setDraftOddsInput(e.target.value)}
+                          placeholder="Cuota"
+                          className="tabular-nums rounded-lg border border-[var(--cota-border)] bg-[var(--cota-bg)] px-2 py-1.5 text-[var(--cota-ink)]"
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const stakeVal = parseColombianMoneyInput(draftStakeInput);
+                            const oddsVal = Number(draftOddsInput);
+                            if (!Number.isFinite(stakeVal) || stakeVal <= 0 || !Number.isFinite(oddsVal) || oddsVal < 1) {
+                              toast.error('Ingresa monto y cuota válidos');
+                              return;
+                            }
+                            onExecuteDraft?.(draft.id, draftBookmaker, stakeVal, oddsVal);
+                            setExecutingDraftId(null);
+                          }}
+                          className="flex-1 min-h-[44px] rounded-xl bg-[var(--cota-ink)] text-[var(--cota-bg)] py-2.5 text-xs font-medium"
+                        >
+                          Confirmar ejecución
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExecutingDraftId(null)}
+                          className="min-h-[44px] rounded-xl border border-[var(--cota-border)] px-3.5 py-2.5 text-xs text-[var(--cota-subtle)]"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftBookmaker(draft.bookmaker_name ?? activeBookmakers[0] ?? 'Betano');
+                          setDraftOddsInput(String(draft.total_odds || 1.85));
+                          setExecutingDraftId(draft.id);
+                        }}
+                        className="flex-1 min-h-[44px] rounded-xl bg-[var(--cota-ink)] text-[var(--cota-bg)] py-2.5 text-xs font-medium"
+                      >
+                        Ejecutar apuesta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDiscardDraft?.(draft.id)}
+                        className="min-h-[44px] rounded-xl border border-[var(--cota-border)] px-3.5 py-2.5 text-xs text-[var(--cota-subtle)] hover:text-[#EF4444]"
+                      >
+                        Descartar
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

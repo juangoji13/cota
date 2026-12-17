@@ -13,11 +13,13 @@ import { ProfileView } from './components/ProfileView';
 import { ScannerDrawer } from './components/ScannerDrawer';
 import { SettingsBackFace } from './components/SettingsBackFace';
 import { WalletView } from './components/WalletView';
-import { applyCashOut, applyVoidToLeg } from './lib/finance';
+import { applyCashOut, applyVoidToLeg, calculatePotentialPayout } from './lib/finance';
 import {
   adjustBookmakerBalanceRemote,
   cashoutBetRemote,
   deleteBetRemote,
+  discardPredictionDraftRemote,
+  executePredictionDraftRemote,
   fetchRemoteAppState,
   loadLocalAppState,
   moveMoneyRemote,
@@ -111,12 +113,32 @@ export function App() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+    const hasFaceIdLock = (() => {
+      try {
+        return Boolean(window.localStorage.getItem('cota:faceid-cred-id:v1'));
+      } catch {
+        return false;
+      }
+    })();
+
+    if (!hasFaceIdLock) {
+      supabase.auth.getSession().then(({ data }) => {
+        if (active && data.session) {
+          setAuthenticated(true);
+        }
+      });
+    }
+
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
         setAuthenticated(false);
       }
     });
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const refreshFromBackend = useCallback(async () => {
@@ -218,37 +240,39 @@ export function App() {
     }
 
     const newTxs: WalletTransaction[] = [];
-    if (autoDeposit > 0) {
-      newTxs.push({
-        id: `tx-autodep-${Date.now()}`,
-        bookmaker_id: newBet.bookmaker_id,
-        bookmaker_name: newBet.bookmaker_name,
-        type: 'deposit',
-        amount: autoDeposit,
-        created_at: new Date().toISOString(),
-      });
-    }
-    if (!newBet.is_freebet && newBet.stake > 0) {
-      newTxs.push({
-        id: `tx-stake-${Date.now() + 1}`,
-        bookmaker_id: newBet.bookmaker_id,
-        bookmaker_name: newBet.bookmaker_name,
-        bet_id: newBet.id,
-        type: 'stake',
-        amount: newBet.stake,
-        created_at: new Date().toISOString(),
-      });
-    }
-    if (settledCredit > 0) {
-      newTxs.push({
-        id: `tx-payout-${Date.now() + 2}`,
-        bookmaker_id: newBet.bookmaker_id,
-        bookmaker_name: newBet.bookmaker_name,
-        bet_id: newBet.id,
-        type: newBet.status === 'cashout' ? 'cashout' : 'payout',
-        amount: settledCredit,
-        created_at: new Date().toISOString(),
-      });
+    if (newBet.bookmaker_id) {
+      if (autoDeposit > 0) {
+        newTxs.push({
+          id: `tx-autodep-${Date.now()}`,
+          bookmaker_id: newBet.bookmaker_id,
+          bookmaker_name: newBet.bookmaker_name,
+          type: 'deposit',
+          amount: autoDeposit,
+          created_at: new Date().toISOString(),
+        });
+      }
+      if (!newBet.is_freebet && newBet.stake > 0) {
+        newTxs.push({
+          id: `tx-stake-${Date.now() + 1}`,
+          bookmaker_id: newBet.bookmaker_id,
+          bookmaker_name: newBet.bookmaker_name,
+          bet_id: newBet.id,
+          type: 'stake',
+          amount: newBet.stake,
+          created_at: new Date().toISOString(),
+        });
+      }
+      if (settledCredit > 0) {
+        newTxs.push({
+          id: `tx-payout-${Date.now() + 2}`,
+          bookmaker_id: newBet.bookmaker_id,
+          bookmaker_name: newBet.bookmaker_name,
+          bet_id: newBet.id,
+          type: newBet.status === 'cashout' ? 'cashout' : 'payout',
+          amount: settledCredit,
+          created_at: new Date().toISOString(),
+        });
+      }
     }
     if (newTxs.length > 0) {
       setTransactions((prev) => [...newTxs, ...prev]);
@@ -475,10 +499,11 @@ export function App() {
       });
     }
 
-    if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0) {
+    if (updated.status === 'void' && !updated.is_freebet && updated.stake > 0 && updated.bookmaker_id) {
+      const bkId = updated.bookmaker_id;
       setBookmakers((prev) =>
         prev.map((bk) =>
-          bk.id === updated.bookmaker_id
+          bk.id === bkId
             ? { ...bk, current_balance: bk.current_balance + updated.stake }
             : bk
         )
@@ -486,7 +511,7 @@ export function App() {
       setTransactions((prev) => [
         {
           id: `tx-void-${Date.now()}`,
-          bookmaker_id: updated.bookmaker_id,
+          bookmaker_id: bkId,
           bookmaker_name: updated.bookmaker_name,
           bet_id: updated.id,
           type: 'void_refund',
@@ -506,25 +531,28 @@ export function App() {
     const target = bets.find((b) => b.id === betId);
     if (!target) return;
     setBets((prev) => prev.map((b) => (b.id === betId ? applyCashOut(b, amount) : b)));
-    setBookmakers((prev) =>
-      prev.map((bk) =>
-        bk.id === target.bookmaker_id
-          ? { ...bk, current_balance: bk.current_balance + amount }
-          : bk
-      )
-    );
-    setTransactions((prev) => [
-      {
-        id: `tx-cashout-${Date.now()}`,
-        bookmaker_id: target.bookmaker_id,
-        bookmaker_name: target.bookmaker_name,
-        bet_id: target.id,
-        type: 'cashout',
-        amount,
-        created_at: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
+    if (target.bookmaker_id) {
+      const bkId = target.bookmaker_id;
+      setBookmakers((prev) =>
+        prev.map((bk) =>
+          bk.id === bkId
+            ? { ...bk, current_balance: bk.current_balance + amount }
+            : bk
+        )
+      );
+      setTransactions((prev) => [
+        {
+          id: `tx-cashout-${Date.now()}`,
+          bookmaker_id: bkId,
+          bookmaker_name: target.bookmaker_name,
+          bet_id: target.id,
+          type: 'cashout',
+          amount,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
     setWalletImpactKey((k) => k + 1);
     cashoutBetRemote(betId, amount)
       .then(() => refreshFromBackend())
@@ -549,25 +577,28 @@ export function App() {
           : b
       )
     );
-    setBookmakers((prev) =>
-      prev.map((bk) =>
-        bk.id === target.bookmaker_id
-          ? { ...bk, current_balance: bk.current_balance + target.potential_payout }
-          : bk
-      )
-    );
-    setTransactions((prev) => [
-      {
-        id: `tx-payout-${Date.now()}`,
-        bookmaker_id: target.bookmaker_id,
-        bookmaker_name: target.bookmaker_name,
-        bet_id: target.id,
-        type: 'payout',
-        amount: target.potential_payout,
-        created_at: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
+    if (target.bookmaker_id) {
+      const bkId = target.bookmaker_id;
+      setBookmakers((prev) =>
+        prev.map((bk) =>
+          bk.id === bkId
+            ? { ...bk, current_balance: bk.current_balance + target.potential_payout }
+            : bk
+        )
+      );
+      setTransactions((prev) => [
+        {
+          id: `tx-payout-${Date.now()}`,
+          bookmaker_id: bkId,
+          bookmaker_name: target.bookmaker_name,
+          bet_id: target.id,
+          type: 'payout',
+          amount: target.potential_payout,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
     setWalletImpactKey((k) => k + 1);
     settleBetWonRemote(betId)
       .then(() => refreshFromBackend())
@@ -575,6 +606,95 @@ export function App() {
         toast.error(err instanceof Error ? err.message : 'Error liquidando ticket ganado');
         refreshFromBackend();
       });
+  }
+
+  function handleExecuteDraft(
+    betId: string,
+    bookmakerName: string,
+    stake: number,
+    totalOdds: number
+  ) {
+    const bk = bookmakers.find((b) => b.name === bookmakerName) ?? bookmakers[0];
+    if (!bk) {
+      toast.error('No hay casa de apuestas activa');
+      return;
+    }
+    const potential = calculatePotentialPayout(stake, totalOdds, false);
+    const shortfall = stake > bk.current_balance ? Math.round(stake - bk.current_balance) : 0;
+    const nowIso = new Date().toISOString();
+
+    setBets((prev) =>
+      prev.map((b) =>
+        b.id === betId
+          ? {
+              ...b,
+              bookmaker_id: bk.id,
+              bookmaker_name: bk.name,
+              status: 'pending',
+              execution_status: 'executed',
+              prediction_status: 'converted',
+              stake,
+              total_odds: totalOdds,
+              potential_payout: potential,
+              placed_at: nowIso,
+            }
+          : b
+      )
+    );
+    setBookmakers((prev) =>
+      prev.map((item) =>
+        item.id === bk.id
+          ? { ...item, current_balance: item.current_balance + shortfall - stake }
+          : item
+      )
+    );
+    const optimisticTxs: WalletTransaction[] = [];
+    if (shortfall > 0) {
+      optimisticTxs.push({
+        id: `tx-autodep-draft-${Date.now()}`,
+        bookmaker_id: bk.id,
+        bookmaker_name: bk.name,
+        type: 'deposit',
+        amount: shortfall,
+        created_at: nowIso,
+      });
+    }
+    if (stake > 0) {
+      optimisticTxs.push({
+        id: `tx-stake-draft-${Date.now() + 1}`,
+        bookmaker_id: bk.id,
+        bookmaker_name: bk.name,
+        bet_id: betId,
+        type: 'stake',
+        amount: stake,
+        created_at: nowIso,
+      });
+    }
+    if (optimisticTxs.length > 0) {
+      setTransactions((prev) => [...optimisticTxs, ...prev]);
+    }
+    executePredictionDraftRemote({
+      betId,
+      bookmakerId: bk.id,
+      stake,
+      totalOdds,
+      isFreebet: false,
+    })
+      .then(() => {
+        toast.success('Pronóstico ejecutado');
+        refreshFromBackend();
+      })
+      .catch((err) => {
+        toast.error(err instanceof Error ? err.message : 'Error ejecutando pronóstico');
+        refreshFromBackend();
+      });
+  }
+
+  function handleDiscardDraft(betId: string) {
+    setBets((prev) => prev.filter((b) => b.id !== betId));
+    discardPredictionDraftRemote(betId)
+      .then(() => toast.success('Pronóstico descartado'))
+      .catch(() => refreshFromBackend());
   }
 
   if (pathname.startsWith('/p/')) {
@@ -667,6 +787,8 @@ export function App() {
                     onWinParlay={handleWinParlay}
                     onLoseParlay={handleLoseParlay}
                     onEditBet={setEditingBet}
+                    onExecuteDraft={handleExecuteDraft}
+                    onDiscardDraft={handleDiscardDraft}
                     onShareBet={(betId) => {
                       setBets((prev) =>
                         prev.map((b) => (b.id === betId ? { ...b, is_shared: true } : b))
